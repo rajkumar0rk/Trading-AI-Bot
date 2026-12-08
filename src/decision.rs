@@ -72,14 +72,14 @@ pub struct Proposal {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "name", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Tool {
-    GetMarket,
+    GetMarket {},
     GetIndicators { minutes: u32 },
-    GetPosition,
-    GetCandles,
-    GetOrderbook,
-    GetOpenInterest,
-    GetTradeHistory,
-    CalculateTradeCost,
+    GetPosition {},
+    GetCandles {},
+    GetOrderbook {},
+    GetOpenInterest {},
+    GetTradeHistory {},
+    CalculateTradeCost {},
 }
 
 #[derive(Debug, Deserialize)]
@@ -178,7 +178,7 @@ pub fn consensus(context: &Context, primary: &Proposal, verifier: &Proposal) -> 
 pub fn tool_result(context: &Context, tool: &Tool) -> serde_json::Value {
     use serde_json::json;
     match tool {
-        Tool::GetMarket => json!({
+        Tool::GetMarket {} => json!({
             "symbol": context.symbol, "source": context.source,
             "observed_ns": context.observed_ns, "price": context.price,
             "price_basis": "public_trade_receive_time_not_executable_quote"
@@ -188,7 +188,7 @@ pub fn tool_result(context: &Context, tool: &Tool) -> serde_json::Value {
             .iter()
             .find(|f| f.minutes == *minutes)
             .map_or_else(|| json!({"status":"unsupported_timeframe"}), |f| json!(f)),
-        Tool::GetPosition => json!({
+        Tool::GetPosition {} => json!({
             "mode": "hypothetical_paper", "position": context.position
         }),
         _ => json!({"status":"unavailable", "note":"Do not infer missing data"}),
@@ -425,7 +425,7 @@ mod tests {
             serde_json::Value::Null
         );
         assert_eq!(
-            tool_result(&c, &Tool::GetOrderbook)["status"],
+            tool_result(&c, &Tool::GetOrderbook {})["status"],
             "unavailable"
         );
         assert_eq!(
