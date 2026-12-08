@@ -1,3 +1,4 @@
 pub mod config;
 pub mod health;
+pub mod market;
 pub mod storage;

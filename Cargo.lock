@@ -2860,6 +2860,7 @@ dependencies = [
  "rig-core",
  "rusqlite",
  "serde",
+ "serde_json",
  "tokio",
  "tower",
 ]

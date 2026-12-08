@@ -10,9 +10,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "M1 foundation listening on {}; orders disabled",
         listener.local_addr()?
     );
-    axum::serve(listener, health::router())
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    axum::serve(
+        listener,
+        health::router().merge(trading_ai_bot::market::router(config.state_dir)),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await?;
     Ok(())
 }
 
