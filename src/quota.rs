@@ -347,7 +347,10 @@ mod tests {
                     .is_some()
             );
         }
-        let fallback = l.reserve(&p, &c, n, 1000, Priority::Routine).unwrap().unwrap();
+        let fallback = l
+            .reserve(&p, &c, n, 1000, Priority::Routine)
+            .unwrap()
+            .unwrap();
         assert_eq!(fallback.selection.provider(), Provider::OpenRouter);
         assert!(
             l.reserve(&p, &c[..1], n + 60, 1000, Priority::Routine)
@@ -377,13 +380,27 @@ mod tests {
         let c = p.candidates();
         let mut l = Ledger::new(Connection::open_in_memory().unwrap()).unwrap();
         let n = 100_000;
-        let a = l.reserve(&p, &c, n, 1000, Priority::Routine).unwrap().unwrap();
+        let a = l
+            .reserve(&p, &c, n, 1000, Priority::Routine)
+            .unwrap()
+            .unwrap();
         l.finish(a, n, None, false).unwrap();
         assert!(l.finish(a, n, Some(0), true).is_err());
-        assert!(l.reserve(&p, &c[..2], n + 1, 1000, Priority::Routine).unwrap().is_none());
-        let b = l.reserve(&p, &c[..2], n + 60, 1000, Priority::Routine).unwrap().unwrap();
+        assert!(
+            l.reserve(&p, &c[..2], n + 1, 1000, Priority::Routine)
+                .unwrap()
+                .is_none()
+        );
+        let b = l
+            .reserve(&p, &c[..2], n + 60, 1000, Priority::Routine)
+            .unwrap()
+            .unwrap();
         l.finish(b, n + 60, Some(3000), true).unwrap();
-        assert!(l.reserve(&p, &c[..2], n + 120, 1000, Priority::PositionReview).unwrap().is_none());
+        assert!(
+            l.reserve(&p, &c[..2], n + 120, 1000, Priority::PositionReview)
+                .unwrap()
+                .is_none()
+        );
         assert!(l.reserve(&p, &c, n - 1, 1000, Priority::Routine).is_err());
     }
 
@@ -393,7 +410,14 @@ mod tests {
         let p = policy();
         let mut l = Ledger::new(Connection::open_in_memory().unwrap()).unwrap();
         let c = Selection::parse("gemini", "gemini-3.5-flash-lite").unwrap();
-        assert!(l.reserve(&p, &[c], 100_000, 1000, Priority::Routine).unwrap().is_none());
-        assert!(l.reserve(&p, &p.candidates(), 100_000, 0, Priority::Routine).is_err());
+        assert!(
+            l.reserve(&p, &[c], 100_000, 1000, Priority::Routine)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            l.reserve(&p, &p.candidates(), 100_000, 0, Priority::Routine)
+                .is_err()
+        );
     }
 }

@@ -231,12 +231,42 @@ mod tests {
     fn cooldown_movement_routine_and_stale() {
         let mut m = Monitor::new(Connection::open_in_memory().unwrap()).unwrap();
         let n = 100_000;
-        assert_eq!(m.evaluate(&obs(n, 100.0), n, false).unwrap().unwrap().reason, Reason::Initial);
-        assert!(m.evaluate(&obs(n + 30, 101.0), n + 30, false).unwrap().is_none());
-        assert_eq!(m.evaluate(&obs(n + 60, 101.0), n + 60, false).unwrap().unwrap().reason, Reason::PriceMovement);
-        assert!(m.evaluate(&obs(n + 60, 101.0), n + 61, false).unwrap().is_none());
-        assert!(m.evaluate(&obs(n + 60, 101.0), n + 80, false).unwrap().is_none());
-        assert_eq!(m.evaluate(&obs(n + 960, 101.0), n + 960, false).unwrap().unwrap().reason, Reason::Routine);
+        assert_eq!(
+            m.evaluate(&obs(n, 100.0), n, false)
+                .unwrap()
+                .unwrap()
+                .reason,
+            Reason::Initial
+        );
+        assert!(
+            m.evaluate(&obs(n + 30, 101.0), n + 30, false)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            m.evaluate(&obs(n + 60, 101.0), n + 60, false)
+                .unwrap()
+                .unwrap()
+                .reason,
+            Reason::PriceMovement
+        );
+        assert!(
+            m.evaluate(&obs(n + 60, 101.0), n + 61, false)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            m.evaluate(&obs(n + 60, 101.0), n + 80, false)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            m.evaluate(&obs(n + 960, 101.0), n + 960, false)
+                .unwrap()
+                .unwrap()
+                .reason,
+            Reason::Routine
+        );
     }
 
     #[test]
@@ -248,7 +278,16 @@ mod tests {
         next.trend = Some("bearish".into());
         assert!(m.evaluate(&next, n + 60, false).unwrap().is_none());
         next.closed_bar_ns = Some(90_900 * NS);
-        assert_eq!(m.evaluate(&next, n + 60, false).unwrap().unwrap().reason, Reason::TrendChange);
-        assert_eq!(m.evaluate(&obs(n + 360, 100.0), n + 360, true).unwrap().unwrap().reason, Reason::PositionReview);
+        assert_eq!(
+            m.evaluate(&next, n + 60, false).unwrap().unwrap().reason,
+            Reason::TrendChange
+        );
+        assert_eq!(
+            m.evaluate(&obs(n + 360, 100.0), n + 360, true)
+                .unwrap()
+                .unwrap()
+                .reason,
+            Reason::PositionReview
+        );
     }
 }
