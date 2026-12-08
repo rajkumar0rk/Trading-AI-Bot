@@ -299,15 +299,24 @@ mod hosted {
         candidates: &[Selection],
         history: &crate::memory::History,
     ) -> Result<(Selection, Proposal)> {
-        let (selection, text) =
-            decision_call(policy, ledger, candidates, &memory_prompt(context, None, history)?).await?;
+        let (selection, text) = decision_call(
+            policy,
+            ledger,
+            candidates,
+            &memory_prompt(context, None, history)?,
+        )
+        .await?;
         let proposal = match parse_turn(&text)? {
             Turn::Decision { proposal } => proposal,
             Turn::Tool { tool } => {
                 let extra = tool_result(context, &tool);
-                let (_, text) =
-                    decision_call(policy, ledger, &[selection], &memory_prompt(context, Some(&extra), history)?)
-                        .await?;
+                let (_, text) = decision_call(
+                    policy,
+                    ledger,
+                    &[selection],
+                    &memory_prompt(context, Some(&extra), history)?,
+                )
+                .await?;
                 match parse_turn(&text)? {
                     Turn::Decision { proposal } => proposal,
                     Turn::Tool { .. } => return Err("tool budget exhausted".into()),
@@ -345,53 +354,59 @@ mod hosted {
         let context = read_context(&config.state_dir, symbol)?;
         let mut ledger = Ledger::open(&config.state_dir.join("ai-quota.sqlite3"))?;
         let candidates = policy.candidates();
-        if !candidates.iter().any(|a| candidates.iter().any(|b| a.provider() != b.provider())) {
+        if !candidates
+            .iter()
+            .any(|a| candidates.iter().any(|b| a.provider() != b.provider()))
+        {
             return Err("independent provider required".into());
         }
         let memory = Memory::open(&config.state_dir.join("ai-memory.sqlite3"))?;
         let history = memory.history(&context.symbol, context.observed_ns)?;
         let id = memory.begin(&context, now_ns()?)?;
         let result: Result<Report> = async {
-        let (primary, proposal) = analyze(&context, &policy, &mut ledger, &candidates, &history).await?;
-        memory.record(id, 1, primary, &proposal, now_ns()?)?;
-        let independent: Vec<_> = candidates
-            .into_iter()
-            .filter(|s| s.provider() != primary.provider())
-            .collect();
-        if independent.is_empty() {
-            return Err("independent provider required".into());
+            let (primary, proposal) =
+                analyze(&context, &policy, &mut ledger, &candidates, &history).await?;
+            memory.record(id, 1, primary, &proposal, now_ns()?)?;
+            let independent: Vec<_> = candidates
+                .into_iter()
+                .filter(|s| s.provider() != primary.provider())
+                .collect();
+            if independent.is_empty() {
+                return Err("independent provider required".into());
+            }
+            let (verifier, other) =
+                analyze(&context, &policy, &mut ledger, &independent, &history).await?;
+            memory.record(id, 2, verifier, &other, now_ns()?)?;
+            let current = read_context(&config.state_dir, symbol)?;
+            let fresh = current.source == context.source
+                && current.observed_ns >= context.observed_ns
+                && now_ns()?
+                    .checked_sub(context.observed_ns)
+                    .is_some_and(|age| age <= MAX_ANALYSIS_NS)
+                && near(current.price, context.price, context.price, MAX_PRICE_DRIFT);
+            let agreed = fresh && consensus(&context, &proposal, &other);
+            let status = if !fresh {
+                Status::Stale
+            } else if agreed {
+                Status::Agreement
+            } else {
+                Status::Disagreement
+            };
+            memory.finish(id, status, now_ns()?)?;
+            Ok(Report {
+                decision_id: id,
+                symbol: context.symbol,
+                primary_provider: primary.provider(),
+                primary_model: primary.model(),
+                verifier_provider: verifier.provider(),
+                verifier_model: verifier.model(),
+                status: status.as_str(),
+                observed_ns: context.observed_ns,
+                proposal: agreed.then_some(proposal),
+                executable: false,
+            })
         }
-        let (verifier, other) = analyze(&context, &policy, &mut ledger, &independent, &history).await?;
-        memory.record(id, 2, verifier, &other, now_ns()?)?;
-        let current = read_context(&config.state_dir, symbol)?;
-        let fresh = current.source == context.source
-            && current.observed_ns >= context.observed_ns
-            && now_ns()?
-                .checked_sub(context.observed_ns)
-                .is_some_and(|age| age <= MAX_ANALYSIS_NS)
-            && near(current.price, context.price, context.price, MAX_PRICE_DRIFT);
-        let agreed = fresh && consensus(&context, &proposal, &other);
-        let status = if !fresh {
-            Status::Stale
-        } else if agreed {
-            Status::Agreement
-        } else {
-            Status::Disagreement
-        };
-        memory.finish(id, status, now_ns()?)?;
-        Ok(Report {
-            decision_id: id,
-            symbol: context.symbol,
-            primary_provider: primary.provider(),
-            primary_model: primary.model(),
-            verifier_provider: verifier.provider(),
-            verifier_model: verifier.model(),
-            status: status.as_str(),
-            observed_ns: context.observed_ns,
-            proposal: agreed.then_some(proposal),
-            executable: false,
-        })
-        }.await;
+        .await;
         if result.is_err() {
             memory.finish(id, Status::Failed, now_ns()?)?;
         }

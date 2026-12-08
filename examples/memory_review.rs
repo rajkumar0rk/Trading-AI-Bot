@@ -23,7 +23,11 @@ fn main() -> Result<()> {
                 serde_json::json!({"net_usd":net,"provenance":"operator_supplied_paper_unverified"})
             );
         }
-        _ => return Err("usage: memory_review review SYMBOL SPLIT_EPOCH_NS | import-paper FILE".into()),
+        _ => {
+            return Err(
+                "usage: memory_review review SYMBOL SPLIT_EPOCH_NS | import-paper FILE".into(),
+            );
+        }
     }
     Ok(())
 }

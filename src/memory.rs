@@ -272,11 +272,15 @@ impl Memory {
     /// Operator-supplied hypothetical paper fills, never exchange-confirmed trades.
     /// No fill simulation, inference or automatic strategy promotion.
     pub fn import_paper(&self, o: &PaperOutcome, now: u64) -> Result<f64> {
-        if o.opened_ns >= o.closed_ns || o.closed_ns > now
+        if o.opened_ns >= o.closed_ns
+            || o.closed_ns > now
             || ![o.entry_fill, o.exit_fill, o.quantity]
-                .into_iter().all(|v| v.is_finite() && v > 0.0 && v <= 1e9)
-            || !o.fees_usd.is_finite() || !(0.0..=1e12).contains(&o.fees_usd)
-            || !o.funding_cost_usd.is_finite() || o.funding_cost_usd.abs() > 1e12
+                .into_iter()
+                .all(|v| v.is_finite() && v > 0.0 && v <= 1e9)
+            || !o.fees_usd.is_finite()
+            || !(0.0..=1e12).contains(&o.fees_usd)
+            || !o.funding_cost_usd.is_finite()
+            || o.funding_cost_usd.abs() > 1e12
         {
             return Err("invalid paper outcome".into());
         }
@@ -291,16 +295,24 @@ impl Memory {
             return Err("paper fill predates completed decision".into());
         }
         let direction = if action == "long" { 1.0 } else { -1.0 };
-        let net = direction * (o.exit_fill - o.entry_fill) * o.quantity
-            - o.fees_usd - o.funding_cost_usd;
+        let net =
+            direction * (o.exit_fill - o.entry_fill) * o.quantity - o.fees_usd - o.funding_cost_usd;
         if !net.is_finite() || net.abs() > 1e15 {
             return Err("invalid paper PNL".into());
         }
         self.conn.execute(
             "INSERT INTO memory_outcome VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![
-                o.decision_id, o.opened_ns, o.closed_ns, now, o.entry_fill,
-                o.exit_fill, o.quantity, o.fees_usd, o.funding_cost_usd, net
+                o.decision_id,
+                o.opened_ns,
+                o.closed_ns,
+                now,
+                o.entry_fill,
+                o.exit_fill,
+                o.quantity,
+                o.fees_usd,
+                o.funding_cost_usd,
+                net
             ],
         )?;
         Ok(net)
@@ -373,7 +385,9 @@ impl Memory {
 
 pub fn read_outcome(path: &Path) -> Result<PaperOutcome> {
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?.take(4097).read_to_end(&mut bytes)?;
+    std::fs::File::open(path)?
+        .take(4097)
+        .read_to_end(&mut bytes)?;
     if bytes.len() > 4096 {
         return Err("outcome file too large".into());
     }
@@ -387,34 +401,45 @@ mod tests {
 
     fn context(t: u64) -> Context {
         Context {
-            symbol: "BTCUSD".into(), source: "delta".into(), observed_ns: t,
-            price: 100.0, frames: Vec::new(), position: Position::Flat,
+            symbol: "BTCUSD".into(),
+            source: "delta".into(),
+            observed_ns: t,
+            price: 100.0,
+            frames: Vec::new(),
+            position: Position::Flat,
         }
     }
 
     fn proposal(action: Action) -> Proposal {
         Proposal {
-            action, entry: Some(100.0),
-            stop: Some(if action == Action::Short {102.0} else {98.0}),
-            target: Some(if action == Action::Short {96.0} else {104.0}),
+            action,
+            entry: Some(100.0),
+            stop: Some(if action == Action::Short { 102.0 } else { 98.0 }),
+            target: Some(if action == Action::Short { 96.0 } else { 104.0 }),
             reason: "fixture".into(),
         }
     }
 
     fn accepted(m: &Memory, t: u64, action: Action) -> i64 {
-        let id = m.begin(&context(t), t+1).unwrap();
+        let id = m.begin(&context(t), t + 1).unwrap();
         let a = Selection::parse("groq", "openai/gpt-oss-20b").unwrap();
         let b = Selection::parse("openrouter", "openrouter/free").unwrap();
-        m.record(id, 1, a, &proposal(action), t+2).unwrap();
-        m.record(id, 2, b, &proposal(action), t+3).unwrap();
-        m.finish(id, Status::Agreement, t+4).unwrap();
+        m.record(id, 1, a, &proposal(action), t + 2).unwrap();
+        m.record(id, 2, b, &proposal(action), t + 3).unwrap();
+        m.finish(id, Status::Agreement, t + 4).unwrap();
         id
     }
 
     fn outcome(id: i64, opened: u64, closed: u64) -> PaperOutcome {
         PaperOutcome {
-            decision_id: id, opened_ns: opened, closed_ns: closed, entry_fill: 100.0,
-            exit_fill: 104.0, quantity: 2.0, fees_usd: 1.0, funding_cost_usd: 0.5,
+            decision_id: id,
+            opened_ns: opened,
+            closed_ns: closed,
+            entry_fill: 100.0,
+            exit_fill: 104.0,
+            quantity: 2.0,
+            fees_usd: 1.0,
+            funding_cost_usd: 0.5,
         }
     }
 
@@ -468,7 +493,8 @@ mod tests {
         let id = m.begin(&context(200), 201).unwrap();
         let independent = Selection::parse("openrouter", "openrouter/free").unwrap();
         m.record(id, 1, a, &proposal(Action::Long), 202).unwrap();
-        m.record(id, 2, independent, &proposal(Action::Short), 203).unwrap();
+        m.record(id, 2, independent, &proposal(Action::Short), 203)
+            .unwrap();
         assert!(m.finish(id, Status::Agreement, 204).is_err());
         m.finish(id, Status::Disagreement, 204).unwrap();
     }
