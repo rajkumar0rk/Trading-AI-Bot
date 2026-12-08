@@ -13,6 +13,7 @@ trading-barter = ["dep:barter"]
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt", "net", "signal"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 rig-core = { version = "=0.47.2", optional = true }
 barter = { version = "=0.14.0", optional = true }
