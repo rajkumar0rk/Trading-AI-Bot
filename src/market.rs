@@ -19,35 +19,35 @@ const MAX_TRADE_AGE_NS: u64 = 15_000_000_000;
 const MAX_STATUS_AGE_NS: u64 = 45_000_000_000;
 
 #[derive(Deserialize, Serialize)]
-struct Frame {
-    minutes: u32,
-    closed_bars: usize,
-    last_close_ns: Option<u64>,
-    ema20: Option<f64>,
-    ema50: Option<f64>,
-    rsi14: Option<f64>,
-    atr14: Option<f64>,
-    trend: Option<String>,
+pub(crate) struct Frame {
+    pub(crate) minutes: u32,
+    pub(crate) closed_bars: usize,
+    pub(crate) last_close_ns: Option<u64>,
+    pub(crate) ema20: Option<f64>,
+    pub(crate) ema50: Option<f64>,
+    pub(crate) rsi14: Option<f64>,
+    pub(crate) atr14: Option<f64>,
+    pub(crate) trend: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
-struct Snapshot {
+pub(crate) struct Snapshot {
     schema: u32,
-    symbol: String,
-    source: String,
-    generated_ns: u64,
+    pub(crate) symbol: String,
+    pub(crate) source: String,
+    pub(crate) generated_ns: u64,
     collector_status_ns: u64,
     last_trade_ns: u64,
     status: String,
-    price: Option<f64>,
-    frames: Vec<Frame>,
+    pub(crate) price: Option<f64>,
+    pub(crate) frames: Vec<Frame>,
 }
 
 fn age_valid(now: u64, stamp: u64, limit: u64) -> bool {
     stamp > 0 && now.checked_sub(stamp).is_some_and(|age| age <= limit)
 }
 
-fn validated(s: &Snapshot, symbol: &str, now: u64) -> bool {
+pub(crate) fn validated(s: &Snapshot, symbol: &str, now: u64) -> bool {
     let sources = match symbol {
         "BTCUSD" => ["delta", "delta_backup"],
         "ETHUSD" => ["eth_delta", "eth_delta_backup"],
@@ -78,7 +78,7 @@ fn validated(s: &Snapshot, symbol: &str, now: u64) -> bool {
             })
 }
 
-fn read_snapshot(path: PathBuf) -> Option<Snapshot> {
+pub(crate) fn read_snapshot(path: PathBuf) -> Option<Snapshot> {
     let file = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;

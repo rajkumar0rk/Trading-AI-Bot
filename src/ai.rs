@@ -16,6 +16,14 @@ pub struct Selection {
 }
 
 impl Selection {
+    pub fn provider(self) -> Provider {
+        self.provider
+    }
+
+    pub fn model(self) -> &'static str {
+        self.model
+    }
+
     pub fn parse(provider: &str, model: &str) -> Result<Self, &'static str> {
         let (provider, model) = match (provider, model) {
             ("groq", "openai/gpt-oss-20b") => (Provider::Groq, "openai/gpt-oss-20b"),
@@ -109,19 +117,71 @@ mod hosted {
     }
 
     pub async fn probe(selection: Selection) -> Result<ProbeResult, &'static str> {
-        crate::config::Config::from_env().map_err(|_| "unsafe app configuration")?;
+        let config = crate::config::Config::from_env().map_err(|_| "unsafe app configuration")?;
         authorize(
             std::env::var("AI_PROBE_ENABLED").ok().as_deref(),
             std::env::var("AI_FREE_TIER_CONFIRMED").ok().as_deref(),
             std::env::var("AI_PAID_FALLBACK").ok().as_deref(),
         )?;
+        use crate::quota::{Ledger, Policy, Priority, unix_seconds};
+        let policy_path = std::env::var("AI_QUOTA_FILE").map_err(|_| "quota policy required")?;
+        let policy =
+            Policy::load(std::path::Path::new(&policy_path)).map_err(|_| "invalid quota policy")?;
+        std::fs::create_dir_all(&config.state_dir).map_err(|_| "state unavailable")?;
+        let mut ledger = Ledger::open(&config.state_dir.join("ai-quota.sqlite3"))
+            .map_err(|_| "quota ledger unavailable")?;
+        let now = unix_seconds().map_err(|_| "invalid quota clock")?;
+        let reservation = ledger
+            .reserve(&policy, &[selection], now, 2048, Priority::Routine)
+            .map_err(|_| "quota reservation failed")?
+            .ok_or("quota exhausted or model unconfigured")?;
         let start = Instant::now();
-        let response = tokio::time::timeout(Duration::from_secs(30), request(selection))
-            .await
-            .map_err(|_| "provider timeout")??;
+        let response = match tokio::time::timeout(Duration::from_secs(30), request(selection)).await
+        {
+            Ok(Ok(response)) => response,
+            _ => {
+                ledger
+                    .finish(
+                        reservation,
+                        unix_seconds().map_err(|_| "invalid quota clock")?,
+                        None,
+                        false,
+                    )
+                    .map_err(|_| "quota settlement failed")?;
+                return Err("provider request failed or timed out");
+            }
+        };
         let success = response.error.is_none()
             && response.aborted.is_none()
             && response.text().trim() == "OK";
+        let observed = match (
+            response.usage.total_tokens,
+            response.usage.input_tokens,
+            response.usage.output_tokens,
+        ) {
+            (Some(total), Some(input), Some(output)) => Some(
+                total.max(
+                    input
+                        .saturating_add(output)
+                        .saturating_add(response.usage.reasoning_tokens.unwrap_or(0)),
+                ),
+            ),
+            (Some(total), _, _) => Some(total),
+            (None, Some(input), Some(output)) => Some(
+                input
+                    .saturating_add(output)
+                    .saturating_add(response.usage.reasoning_tokens.unwrap_or(0)),
+            ),
+            _ => None,
+        };
+        ledger
+            .finish(
+                reservation,
+                unix_seconds().map_err(|_| "invalid quota clock")?,
+                observed,
+                success,
+            )
+            .map_err(|_| "quota settlement failed")?;
         Ok(ProbeResult {
             provider: selection.provider,
             requested_model: selection.model,
