@@ -226,6 +226,7 @@ mod hosted {
     use crate::{
         ai::{Selection, decision_call},
         market,
+        memory::{Memory, Status},
         quota::{Ledger, Policy, Result},
     };
     use std::{
@@ -238,6 +239,7 @@ mod hosted {
 
     #[derive(Debug, Serialize)]
     pub struct Report {
+        decision_id: i64,
         symbol: String,
         primary_provider: crate::ai::Provider,
         primary_model: &'static str,
@@ -294,15 +296,16 @@ mod hosted {
         policy: &Policy,
         ledger: &mut Ledger,
         candidates: &[Selection],
+        history: &crate::memory::History,
     ) -> Result<(Selection, Proposal)> {
         let (selection, text) =
-            decision_call(policy, ledger, candidates, &prompt(context, None)).await?;
+            decision_call(policy, ledger, candidates, &memory_prompt(context, None, history)?).await?;
         let proposal = match parse_turn(&text)? {
             Turn::Decision { proposal } => proposal,
             Turn::Tool { tool } => {
                 let extra = tool_result(context, &tool);
                 let (_, text) =
-                    decision_call(policy, ledger, &[selection], &prompt(context, Some(&extra)))
+                    decision_call(policy, ledger, &[selection], &memory_prompt(context, Some(&extra), history)?)
                         .await?;
                 match parse_turn(&text)? {
                     Turn::Decision { proposal } => proposal,
@@ -314,6 +317,18 @@ mod hosted {
             return Err("invalid proposal".into());
         }
         Ok((selection, proposal))
+    }
+
+    fn memory_prompt(
+        context: &Context,
+        extra: Option<&serde_json::Value>,
+        history: &crate::memory::History,
+    ) -> Result<String> {
+        Ok(format!(
+            "{} Prior decision counts (descriptive only, not evidence of profitability): {}",
+            prompt(context, extra),
+            serde_json::to_string(history)?
+        ))
     }
 
     /// One-shot manual paper research. Never called by the running monitor.
@@ -329,7 +344,15 @@ mod hosted {
         let context = read_context(&config.state_dir, symbol)?;
         let mut ledger = Ledger::open(&config.state_dir.join("ai-quota.sqlite3"))?;
         let candidates = policy.candidates();
-        let (primary, proposal) = analyze(&context, &policy, &mut ledger, &candidates).await?;
+        if !candidates.iter().any(|a| candidates.iter().any(|b| a.provider() != b.provider())) {
+            return Err("independent provider required".into());
+        }
+        let memory = Memory::open(&config.state_dir.join("ai-memory.sqlite3"))?;
+        let history = memory.history(&context.symbol, context.observed_ns)?;
+        let id = memory.begin(&context, now_ns()?)?;
+        let result = async {
+        let (primary, proposal) = analyze(&context, &policy, &mut ledger, &candidates, &history).await?;
+        memory.record(id, 1, primary, &proposal, now_ns()?)?;
         let independent: Vec<_> = candidates
             .into_iter()
             .filter(|s| s.provider() != primary.provider())
@@ -337,7 +360,8 @@ mod hosted {
         if independent.is_empty() {
             return Err("independent provider required".into());
         }
-        let (verifier, other) = analyze(&context, &policy, &mut ledger, &independent).await?;
+        let (verifier, other) = analyze(&context, &policy, &mut ledger, &independent, &history).await?;
+        memory.record(id, 2, verifier, &other, now_ns()?)?;
         let current = read_context(&config.state_dir, symbol)?;
         let fresh = current.source == context.source
             && current.observed_ns >= context.observed_ns
@@ -346,23 +370,31 @@ mod hosted {
                 .is_some_and(|age| age <= MAX_ANALYSIS_NS)
             && near(current.price, context.price, context.price, MAX_PRICE_DRIFT);
         let agreed = fresh && consensus(&context, &proposal, &other);
+        let status = if !fresh {
+            Status::Stale
+        } else if agreed {
+            Status::Agreement
+        } else {
+            Status::Disagreement
+        };
+        memory.finish(id, status, now_ns()?)?;
         Ok(Report {
+            decision_id: id,
             symbol: context.symbol,
             primary_provider: primary.provider(),
             primary_model: primary.model(),
             verifier_provider: verifier.provider(),
             verifier_model: verifier.model(),
-            status: if !fresh {
-                "stale_analysis"
-            } else if agreed {
-                "agreement"
-            } else {
-                "disagreement"
-            },
+            status: status.as_str(),
             observed_ns: context.observed_ns,
             proposal: agreed.then_some(proposal),
             executable: false,
         })
+        }.await;
+        if result.is_err() {
+            memory.finish(id, Status::Failed, now_ns()?)?;
+        }
+        result
     }
 }
 
