@@ -1,0 +1,74 @@
+{
+  "providers": [
+    {
+      "provider": "groq",
+      "limits": {
+        "requests_day": 300,
+        "tokens_day": 150000,
+        "requests_minute": 8,
+        "tokens_minute": 16000,
+        "reserve_requests": 40,
+        "reserve_tokens": 25000
+      },
+      "models": [
+        {
+          "model": "openai/gpt-oss-20b",
+          "limits": {
+            "requests_day": 120,
+            "tokens_day": 60000,
+            "requests_minute": 4,
+            "tokens_minute": 8000,
+            "reserve_requests": 15,
+            "reserve_tokens": 10000
+          }
+        },
+        {
+          "model": "openai/gpt-oss-120b",
+          "limits": {
+            "requests_day": 120,
+            "tokens_day": 60000,
+            "requests_minute": 4,
+            "tokens_minute": 8000,
+            "reserve_requests": 15,
+            "reserve_tokens": 10000
+          }
+        },
+        {
+          "model": "qwen/qwen3.8-27b",
+          "limits": {
+            "requests_day": 120,
+            "tokens_day": 60000,
+            "requests_minute": 4,
+            "tokens_minute": 8000,
+            "reserve_requests": 15,
+            "reserve_tokens": 10000
+          }
+        }
+      ]
+    },
+    {
+      "provider": "openrouter",
+      "limits": {
+        "requests_day": 30,
+        "tokens_day": 30000,
+        "requests_minute": 3,
+        "tokens_minute": 6000,
+        "reserve_requests": 5,
+        "reserve_tokens": 6000
+      },
+      "models": [
+        {
+          "model": "openrouter/free",
+          "limits": {
+            "requests_day": 30,
+            "tokens_day": 30000,
+            "requests_minute": 3,
+            "tokens_minute": 6000,
+            "reserve_requests": 5,
+            "reserve_tokens": 6000
+          }
+        }
+      ]
+    }
+  ]
+}

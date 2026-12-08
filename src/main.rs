@@ -10,12 +10,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "M1 foundation listening on {}; orders disabled",
         listener.local_addr()?
     );
+    let monitor = match std::env::var("AI_TRIGGER_MONITOR").as_deref() {
+        Ok("true") => Some(tokio::spawn(monitor_loop(config.state_dir.clone()))),
+        Ok("false") | Err(_) => None,
+        Ok(_) => return Err("invalid AI_TRIGGER_MONITOR".into()),
+    };
     axum::serve(
         listener,
         health::router().merge(trading_ai_bot::market::router(config.state_dir)),
     )
     .with_graceful_shutdown(shutdown())
     .await?;
+    if let Some(task) = monitor {
+        task.abort();
+    }
     Ok(())
 }
 
@@ -32,4 +40,23 @@ async fn shutdown() {
         }
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+async fn monitor_loop(dir: std::path::PathBuf) {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        interval.tick().await;
+        let state = dir.clone();
+        match tokio::task::spawn_blocking(move || trading_ai_bot::triggers::scan(&state)).await {
+            Ok(Ok(candidates)) => {
+                for candidate in candidates {
+                    if let Ok(json) = serde_json::to_string(&candidate) {
+                        eprintln!("AI_CANDIDATE dry_run=true {json}");
+                    }
+                }
+            }
+            _ => eprintln!("AI_CANDIDATE monitor_unavailable"),
+        }
+    }
 }
