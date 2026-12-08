@@ -95,8 +95,8 @@ mod hosted {
                     .completion(0.0)
                     .request(0.0)
                     .image(0.0);
-                let options = OpenRouterOptions::new()
-                    .provider(ProviderPreferences::new().max_price(prices));
+                let options =
+                    OpenRouterOptions::new().provider(ProviderPreferences::new().max_price(prices));
                 openrouter::from_env()
                     .map_err(|_| "OpenRouter credentials unavailable")?
                     .chat(selection.model)
