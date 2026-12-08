@@ -143,11 +143,8 @@ mod hosted {
             .map_err(|_| "quota reservation failed")?
             .ok_or("no eligible free model")?;
         let selection = reservation.selection;
-        let result = tokio::time::timeout(
-            Duration::from_secs(30),
-            request(selection, prompt, 1024),
-        )
-        .await;
+        let result =
+            tokio::time::timeout(Duration::from_secs(30), request(selection, prompt, 1024)).await;
         let now = unix_seconds().map_err(|_| "invalid quota clock")?;
         match result {
             Ok(Ok(response)) => {
@@ -219,21 +216,23 @@ mod hosted {
             .map_err(|_| "quota reservation failed")?
             .ok_or("quota exhausted or model unconfigured")?;
         let start = Instant::now();
-        let response = match tokio::time::timeout(Duration::from_secs(30), request(selection, PROMPT, 512)).await
-        {
-            Ok(Ok(response)) => response,
-            _ => {
-                ledger
-                    .finish(
-                        reservation,
-                        unix_seconds().map_err(|_| "invalid quota clock")?,
-                        None,
-                        false,
-                    )
-                    .map_err(|_| "quota settlement failed")?;
-                return Err("provider request failed or timed out");
-            }
-        };
+        let response =
+            match tokio::time::timeout(Duration::from_secs(30), request(selection, PROMPT, 512))
+                .await
+            {
+                Ok(Ok(response)) => response,
+                _ => {
+                    ledger
+                        .finish(
+                            reservation,
+                            unix_seconds().map_err(|_| "invalid quota clock")?,
+                            None,
+                            false,
+                        )
+                        .map_err(|_| "quota settlement failed")?;
+                    return Err("provider request failed or timed out");
+                }
+            };
         let success = response.error.is_none()
             && response.aborted.is_none()
             && response.text().trim() == "OK";
@@ -279,9 +278,9 @@ mod hosted {
 }
 
 #[cfg(feature = "ai-rig")]
-pub use hosted::probe;
-#[cfg(feature = "ai-rig")]
 pub(crate) use hosted::decision_call;
+#[cfg(feature = "ai-rig")]
+pub use hosted::probe;
 
 #[cfg(test)]
 mod tests {

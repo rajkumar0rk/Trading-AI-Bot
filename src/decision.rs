@@ -274,7 +274,9 @@ mod hosted {
                 ema50: f.ema50,
                 rsi14: f.rsi14,
                 atr14: f.atr14,
-                trend: f.trend.filter(|s| matches!(s.as_str(), "bullish" | "bearish" | "flat")),
+                trend: f
+                    .trend
+                    .filter(|s| matches!(s.as_str(), "bullish" | "bearish" | "flat")),
             })
             .collect();
         Ok(Context {
@@ -293,18 +295,15 @@ mod hosted {
         ledger: &mut Ledger,
         candidates: &[Selection],
     ) -> Result<(Selection, Proposal)> {
-        let (selection, text) = decision_call(policy, ledger, candidates, &prompt(context, None)).await?;
+        let (selection, text) =
+            decision_call(policy, ledger, candidates, &prompt(context, None)).await?;
         let proposal = match parse_turn(&text)? {
             Turn::Decision { proposal } => proposal,
             Turn::Tool { tool } => {
                 let extra = tool_result(context, &tool);
-                let (_, text) = decision_call(
-                    policy,
-                    ledger,
-                    &[selection],
-                    &prompt(context, Some(&extra)),
-                )
-                .await?;
+                let (_, text) =
+                    decision_call(policy, ledger, &[selection], &prompt(context, Some(&extra)))
+                        .await?;
                 match parse_turn(&text)? {
                     Turn::Decision { proposal } => proposal,
                     Turn::Tool { .. } => return Err("tool budget exhausted".into()),
@@ -342,7 +341,9 @@ mod hosted {
         let current = read_context(&config.state_dir, symbol)?;
         let fresh = current.source == context.source
             && current.observed_ns >= context.observed_ns
-            && now_ns()?.checked_sub(context.observed_ns).is_some_and(|age| age <= MAX_ANALYSIS_NS)
+            && now_ns()?
+                .checked_sub(context.observed_ns)
+                .is_some_and(|age| age <= MAX_ANALYSIS_NS)
             && near(current.price, context.price, context.price, MAX_PRICE_DRIFT);
         let agreed = fresh && consensus(&context, &proposal, &other);
         Ok(Report {
@@ -391,7 +392,12 @@ mod tests {
         }
     }
 
-    fn proposal(action: Action, entry: Option<f64>, stop: Option<f64>, target: Option<f64>) -> Proposal {
+    fn proposal(
+        action: Action,
+        entry: Option<f64>,
+        stop: Option<f64>,
+        target: Option<f64>,
+    ) -> Proposal {
         Proposal {
             action,
             entry,
@@ -408,13 +414,24 @@ mod tests {
             Turn::Tool { .. }
         ));
         assert!(parse_turn(r#"{"kind":"tool","tool":{"name":"place_order"}}"#).is_err());
-        assert!(parse_turn(r#"{"kind":"tool","tool":{"name":"get_market","secret":true}}"#).is_err());
+        assert!(
+            parse_turn(r#"{"kind":"tool","tool":{"name":"get_market","secret":true}}"#).is_err()
+        );
         assert!(parse_turn("not JSON").is_err());
         assert!(parse_turn(&" ".repeat(4097)).is_err());
         let c = context(Position::Flat);
-        assert_eq!(tool_result(&c, &Tool::GetIndicators { minutes: 15 })["ema50"], serde_json::Value::Null);
-        assert_eq!(tool_result(&c, &Tool::GetOrderbook)["status"], "unavailable");
-        assert_eq!(tool_result(&c, &Tool::GetIndicators { minutes: 2 })["status"], "unsupported_timeframe");
+        assert_eq!(
+            tool_result(&c, &Tool::GetIndicators { minutes: 15 })["ema50"],
+            serde_json::Value::Null
+        );
+        assert_eq!(
+            tool_result(&c, &Tool::GetOrderbook)["status"],
+            "unavailable"
+        );
+        assert_eq!(
+            tool_result(&c, &Tool::GetIndicators { minutes: 2 })["status"],
+            "unsupported_timeframe"
+        );
     }
 
     #[test]
@@ -426,22 +443,52 @@ mod tests {
         assert!(validate(&c, &short));
         assert!(consensus(&c, &long, &long));
         assert!(!consensus(&c, &long, &short));
-        assert!(!consensus(&c, &long, &proposal(Action::Long, Some(100.0), Some(97.0), Some(104.0))));
-        assert!(!validate(&c, &proposal(Action::Long, Some(100.0), Some(101.0), Some(104.0))));
-        assert!(!validate(&c, &proposal(Action::Long, Some(f64::NAN), Some(98.0), Some(104.0))));
+        assert!(!consensus(
+            &c,
+            &long,
+            &proposal(Action::Long, Some(100.0), Some(97.0), Some(104.0))
+        ));
+        assert!(!validate(
+            &c,
+            &proposal(Action::Long, Some(100.0), Some(101.0), Some(104.0))
+        ));
+        assert!(!validate(
+            &c,
+            &proposal(Action::Long, Some(f64::NAN), Some(98.0), Some(104.0))
+        ));
         assert!(!validate(&c, &proposal(Action::Exit, None, None, None)));
         assert!(validate(&c, &proposal(Action::Wait, None, None, None)));
     }
 
     #[test]
     fn position_actions_are_bounded_and_cannot_widen_stop() {
-        let c = context(Position::Open { side: Side::Long, entry: 98.0, stop: 96.0, target: 104.0 });
+        let c = context(Position::Open {
+            side: Side::Long,
+            entry: 98.0,
+            stop: 96.0,
+            target: 104.0,
+        });
         assert!(validate(&c, &proposal(Action::Hold, None, None, None)));
         assert!(validate(&c, &proposal(Action::Exit, None, None, None)));
-        assert!(validate(&c, &proposal(Action::AdjustStop, None, Some(97.0), None)));
-        assert!(!validate(&c, &proposal(Action::AdjustStop, None, Some(95.0), None)));
-        assert!(!validate(&c, &proposal(Action::AdjustStop, None, Some(101.0), None)));
-        assert!(validate(&c, &proposal(Action::AdjustTarget, None, None, Some(105.0))));
-        assert!(!validate(&c, &proposal(Action::Short, Some(100.0), Some(102.0), Some(96.0))));
+        assert!(validate(
+            &c,
+            &proposal(Action::AdjustStop, None, Some(97.0), None)
+        ));
+        assert!(!validate(
+            &c,
+            &proposal(Action::AdjustStop, None, Some(95.0), None)
+        ));
+        assert!(!validate(
+            &c,
+            &proposal(Action::AdjustStop, None, Some(101.0), None)
+        ));
+        assert!(validate(
+            &c,
+            &proposal(Action::AdjustTarget, None, None, Some(105.0))
+        ));
+        assert!(!validate(
+            &c,
+            &proposal(Action::Short, Some(100.0), Some(102.0), Some(96.0))
+        ));
     }
 }
