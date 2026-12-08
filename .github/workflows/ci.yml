@@ -48,3 +48,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo check --locked --all-targets --all-features
       - run: cargo tree --locked --all-features --depth 1
+      - run: cargo clippy --locked --all-targets --features ai-rig -- -D warnings
+      - run: cargo test --locked --all-targets --features ai-rig
+      - name: Verify probe cannot run by default
+        run: |
+          set -euo pipefail
+          if AI_PROBE_ENABLED=false cargo run --locked --features ai-rig --example ai_probe -- groq openai/gpt-oss-20b; then exit 1; fi

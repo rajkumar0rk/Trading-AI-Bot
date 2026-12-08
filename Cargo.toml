@@ -11,11 +11,11 @@ trading-barter = ["dep:barter"]
 
 [dependencies]
 axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt", "net", "signal"] }
+tokio = { version = "1", features = ["macros", "rt", "net", "signal", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
-rig-core = { version = "=0.47.2", optional = true }
+rig-core = { version = "=0.47.2", features = ["reqwest"], optional = true }
 barter = { version = "=0.14.0", optional = true }
 
 [dev-dependencies]
@@ -25,3 +25,7 @@ tower = { version = "0.5", features = ["util"] }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[[example]]
+name = "ai_probe"
+required-features = ["ai-rig"]
