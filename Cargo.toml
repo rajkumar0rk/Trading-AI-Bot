@@ -1,0 +1,26 @@
+[package]
+name = "trading-ai-bot"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = []
+ai-rig = ["dep:rig-core"]
+trading-barter = ["dep:barter"]
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt", "net", "signal"] }
+serde = { version = "1", features = ["derive"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+rig-core = { version = "=0.47.2", optional = true }
+barter = { version = "=0.14.0", optional = true }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,49 @@
+name: M1 CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --all-targets
+      - run: cargo build --release
+      - name: Smoke test health and fail-closed startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          if TRADING_MODE=live target/release/trading-ai-bot; then exit 1; fi
+          if ORDERS_ENABLED=true target/release/trading-ai-bot; then exit 1; fi
+          STATE_DIR="$RUNNER_TEMP/trading-ai-m1" target/release/trading-ai-bot &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8787/healthz | grep '"orders_enabled":false'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/readyz)" = 503
+          kill -TERM "$pid"
+          wait "$pid"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m1-cargo-lock
+          path: Cargo.lock
+  framework-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo check --all-targets --all-features
+      - run: cargo tree --all-features --depth 1
