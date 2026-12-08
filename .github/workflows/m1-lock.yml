@@ -1,0 +1,32 @@
+name: M1 dependency lock
+on:
+  push:
+    branches: [milestone/m1-foundation]
+    paths: ['.github/workflows/m1-lock.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: milestone/m1-foundation
+      - uses: actions/download-artifact@v4
+        with:
+          name: m1-cargo-lock
+          run-id: 48067020231
+          github-token: ${{ github.token }}
+      - run: cargo check --locked --all-targets --all-features
+      - run: cargo test --locked --all-targets
+      - name: Commit checked lockfile
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "chore(m1): lock verified Rust dependencies"
+          git push origin HEAD:refs/heads/milestone/m1-foundation
