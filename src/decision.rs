@@ -37,7 +37,8 @@ pub struct Indicators {
     pub trend: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Context {
     pub symbol: String,
     pub source: String,
@@ -350,7 +351,7 @@ mod hosted {
         let memory = Memory::open(&config.state_dir.join("ai-memory.sqlite3"))?;
         let history = memory.history(&context.symbol, context.observed_ns)?;
         let id = memory.begin(&context, now_ns()?)?;
-        let result = async {
+        let result: Result<Report> = async {
         let (primary, proposal) = analyze(&context, &policy, &mut ledger, &candidates, &history).await?;
         memory.record(id, 1, primary, &proposal, now_ns()?)?;
         let independent: Vec<_> = candidates

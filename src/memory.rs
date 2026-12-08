@@ -1,7 +1,7 @@
 //! Bounded local research memory. No raw prompts, credentials or automatic learning.
 use crate::{
     ai::Selection,
-    decision::{Context, Proposal},
+    decision::{Context, Proposal, consensus, validate},
     quota::{Result, provider_name},
 };
 use rusqlite::{Connection, params};
@@ -162,6 +162,10 @@ impl Memory {
         proposal: &Proposal,
         now: u64,
     ) -> Result<()> {
+        let context = self.context(id)?;
+        if !validate(&context, proposal) {
+            return Err("invalid proposal for stored context".into());
+        }
         let json = serde_json::to_string(proposal)?;
         if json.len() > 4096 || !matches!(role, 1 | 2) {
             return Err("invalid proposal record".into());
@@ -191,7 +195,30 @@ impl Memory {
         Ok(())
     }
 
+    fn context(&self, id: i64) -> Result<Context> {
+        let json: String = self.conn.query_row(
+            "SELECT context_json FROM memory_decision WHERE id=?1 AND status='pending'",
+            [id],
+            |r| r.get(0),
+        )?;
+        Ok(serde_json::from_str(&json)?)
+    }
+
     pub fn finish(&self, id: i64, status: Status, now: u64) -> Result<()> {
+        if status == Status::Agreement {
+            let context = self.context(id)?;
+            let proposal = |role: u8| -> Result<Proposal> {
+                let json: String = self.conn.query_row(
+                    "SELECT proposal_json FROM memory_proposal WHERE decision_id=?1 AND role=?2",
+                    params![id, role],
+                    |r| r.get(0),
+                )?;
+                Ok(serde_json::from_str(&json)?)
+            };
+            if !consensus(&context, &proposal(1)?, &proposal(2)?) {
+                return Err("stored proposals do not agree".into());
+            }
+        }
         let changed = self.conn.execute(
             "UPDATE memory_decision SET status=?2, completed_ns=?3
              WHERE id=?1 AND status='pending' AND started_ns<=?3
@@ -367,7 +394,9 @@ mod tests {
 
     fn proposal(action: Action) -> Proposal {
         Proposal {
-            action, entry: Some(100.0), stop: Some(98.0), target: Some(104.0),
+            action, entry: Some(100.0),
+            stop: Some(if action == Action::Short {102.0} else {98.0}),
+            target: Some(if action == Action::Short {96.0} else {104.0}),
             reason: "fixture".into(),
         }
     }
@@ -436,5 +465,11 @@ mod tests {
         assert!(m.record(id, 2, b, &proposal(Action::Long), 103).is_err());
         m.finish(id, Status::Failed, 104).unwrap();
         assert!(m.import_paper(&outcome(id, 105, 150), 200).is_err());
+        let id = m.begin(&context(200), 201).unwrap();
+        let independent = Selection::parse("openrouter", "openrouter/free").unwrap();
+        m.record(id, 1, a, &proposal(Action::Long), 202).unwrap();
+        m.record(id, 2, independent, &proposal(Action::Short), 203).unwrap();
+        assert!(m.finish(id, Status::Agreement, 204).is_err());
+        m.finish(id, Status::Disagreement, 204).unwrap();
     }
 }
