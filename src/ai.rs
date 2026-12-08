@@ -80,8 +80,12 @@ mod hosted {
 
     const PROMPT: &str = "Connectivity test. Reply with exactly OK and nothing else.";
 
-    async fn request(selection: Selection) -> Result<CompletionResponse, &'static str> {
-        let request = CompletionRequest::new(PROMPT).max_tokens(512_u64);
+    async fn request(
+        selection: Selection,
+        prompt: &str,
+        max_tokens: u64,
+    ) -> Result<CompletionResponse, &'static str> {
+        let request = CompletionRequest::new(prompt).max_tokens(max_tokens);
         let response = match selection.provider {
             Provider::Groq => {
                 groq::from_env()
@@ -116,6 +120,82 @@ mod hosted {
         response.map_err(|_| "provider request failed")
     }
 
+    /// A bounded decision turn; all requests use the same persistent M4 ledger.
+    pub(crate) async fn decision_call(
+        policy: &crate::quota::Policy,
+        ledger: &mut crate::quota::Ledger,
+        candidates: &[Selection],
+        prompt: &str,
+    ) -> Result<(Selection, String), &'static str> {
+        use crate::quota::{Priority, unix_seconds};
+        authorize(
+            std::env::var("AI_DECISION_ENABLED").ok().as_deref(),
+            std::env::var("AI_FREE_TIER_CONFIRMED").ok().as_deref(),
+            std::env::var("AI_PAID_FALLBACK").ok().as_deref(),
+        )?;
+        if prompt.is_empty() || prompt.len() > 8192 {
+            return Err("decision prompt exceeds bound");
+        }
+        let estimate = i64::try_from(prompt.len()).map_err(|_| "invalid prompt")? + 2048;
+        let now = unix_seconds().map_err(|_| "invalid quota clock")?;
+        let reservation = ledger
+            .reserve(policy, candidates, now, estimate, Priority::Routine)
+            .map_err(|_| "quota reservation failed")?
+            .ok_or("no eligible free model")?;
+        let selection = reservation.selection;
+        let result =
+            tokio::time::timeout(Duration::from_secs(30), request(selection, prompt, 1024)).await;
+        let now = unix_seconds().map_err(|_| "invalid quota clock")?;
+        match result {
+            Ok(Ok(response)) => {
+                let observed = observed_usage(&response);
+                let text = response.text();
+                let valid = response.error.is_none()
+                    && response.aborted.is_none()
+                    && matches!(
+                        response.finish_reason(),
+                        Some(rig_core::completion::FinishReason::Stop)
+                    )
+                    && !text.is_empty()
+                    && text.len() <= 4096
+                    && observed.is_some_and(|n| n > 0 && n <= estimate as u64);
+                ledger
+                    .finish(reservation, now, observed, valid)
+                    .map_err(|_| "quota settlement failed")?;
+                if !valid {
+                    return Err("incomplete response or unverified usage");
+                }
+                Ok((selection, text))
+            }
+            _ => {
+                ledger
+                    .finish(reservation, now, None, false)
+                    .map_err(|_| "quota settlement failed")?;
+                Err("provider request failed or timed out")
+            }
+        }
+    }
+
+    fn observed_usage(response: &CompletionResponse) -> Option<u64> {
+        let usage = &response.usage;
+        match (usage.total_tokens, usage.input_tokens, usage.output_tokens) {
+            (Some(total), Some(input), Some(output)) => Some(
+                total.max(
+                    input
+                        .saturating_add(output)
+                        .saturating_add(usage.reasoning_tokens.unwrap_or(0)),
+                ),
+            ),
+            (Some(total), _, _) => Some(total),
+            (None, Some(input), Some(output)) => Some(
+                input
+                    .saturating_add(output)
+                    .saturating_add(usage.reasoning_tokens.unwrap_or(0)),
+            ),
+            _ => None,
+        }
+    }
+
     pub async fn probe(selection: Selection) -> Result<ProbeResult, &'static str> {
         let config = crate::config::Config::from_env().map_err(|_| "unsafe app configuration")?;
         authorize(
@@ -136,21 +216,23 @@ mod hosted {
             .map_err(|_| "quota reservation failed")?
             .ok_or("quota exhausted or model unconfigured")?;
         let start = Instant::now();
-        let response = match tokio::time::timeout(Duration::from_secs(30), request(selection)).await
-        {
-            Ok(Ok(response)) => response,
-            _ => {
-                ledger
-                    .finish(
-                        reservation,
-                        unix_seconds().map_err(|_| "invalid quota clock")?,
-                        None,
-                        false,
-                    )
-                    .map_err(|_| "quota settlement failed")?;
-                return Err("provider request failed or timed out");
-            }
-        };
+        let response =
+            match tokio::time::timeout(Duration::from_secs(30), request(selection, PROMPT, 512))
+                .await
+            {
+                Ok(Ok(response)) => response,
+                _ => {
+                    ledger
+                        .finish(
+                            reservation,
+                            unix_seconds().map_err(|_| "invalid quota clock")?,
+                            None,
+                            false,
+                        )
+                        .map_err(|_| "quota settlement failed")?;
+                    return Err("provider request failed or timed out");
+                }
+            };
         let success = response.error.is_none()
             && response.aborted.is_none()
             && response.text().trim() == "OK";
@@ -195,6 +277,8 @@ mod hosted {
     }
 }
 
+#[cfg(feature = "ai-rig")]
+pub(crate) use hosted::decision_call;
 #[cfg(feature = "ai-rig")]
 pub use hosted::probe;
 

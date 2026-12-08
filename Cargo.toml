@@ -29,3 +29,7 @@ strip = true
 [[example]]
 name = "ai_probe"
 required-features = ["ai-rig"]
+
+[[example]]
+name = "ai_decision"
+required-features = ["ai-rig"]
