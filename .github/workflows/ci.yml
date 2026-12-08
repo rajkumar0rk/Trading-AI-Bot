@@ -54,3 +54,8 @@ jobs:
         run: |
           set -euo pipefail
           if AI_PROBE_ENABLED=false cargo run --locked --features ai-rig --example ai_probe -- groq openai/gpt-oss-20b; then exit 1; fi
+
+      - name: Verify decision research cannot run by default
+        run: |
+          set -euo pipefail
+          if AI_DECISION_ENABLED=false cargo run --locked --features ai-rig --example ai_decision -- BTCUSD; then exit 1; fi
