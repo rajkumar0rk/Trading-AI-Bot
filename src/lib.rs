@@ -5,5 +5,6 @@ pub mod health;
 pub mod market;
 pub mod memory;
 pub mod quota;
+pub mod risk;
 pub mod storage;
 pub mod triggers;

@@ -234,6 +234,27 @@ impl Memory {
         Ok(())
     }
 
+    /// Read an immutable, independently verified research proposal for paper simulation.
+    pub(crate) fn accepted(&self, id: i64) -> Result<(Context, Proposal, u64)> {
+        let (context, primary, verifier, completed): (String, String, String, u64) =
+            self.conn.query_row(
+                "SELECT d.context_json,a.proposal_json,b.proposal_json,d.completed_ns
+                 FROM memory_decision d
+                 JOIN memory_proposal a ON a.decision_id=d.id AND a.role=1
+                 JOIN memory_proposal b ON b.decision_id=d.id AND b.role=2
+                 WHERE d.id=?1 AND d.status='agreement' AND a.provider<>b.provider",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+        let context: Context = serde_json::from_str(&context)?;
+        let primary: Proposal = serde_json::from_str(&primary)?;
+        let verifier: Proposal = serde_json::from_str(&verifier)?;
+        if !consensus(&context, &primary, &verifier) || completed < context.observed_ns {
+            return Err("stored research agreement invalid".into());
+        }
+        Ok((context, primary, completed))
+    }
+
     /// Only completed decisions strictly before the current observation.
     /// No model text or unverified outcome data is returned to the AI.
     pub fn history(&self, symbol: &str, cutoff: u64) -> Result<History> {
