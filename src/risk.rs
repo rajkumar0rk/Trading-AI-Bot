@@ -156,7 +156,8 @@ fn exit_fill(q: &Quote, side: Side, p: &Policy) -> f64 {
 fn net(position: &OpenPosition, exit: f64, p: &Policy) -> (f64, f64) {
     let fees = position.entry_fee + exit * position.quantity * p.fee_per_side;
     let pnl = direction(position.side) * (exit - position.entry) * position.quantity
-        - fees - position.funding_buffer;
+        - fees
+        - position.funding_buffer;
     (pnl, fees)
 }
 
@@ -272,16 +273,28 @@ impl Account {
                 if !fresh(context, completed, q) || !validate(context, proposal) {
                     return Ok(("position_decision_rejected", None));
                 }
-                let Position::Open { side, entry, stop, target } = context.position else {
+                let Position::Open {
+                    side,
+                    entry,
+                    stop,
+                    target,
+                } = context.position
+                else {
                     return Ok(("position_context_mismatch", None));
                 };
-                if side != pos.side || entry != pos.entry || stop != pos.stop || target != pos.target {
+                if side != pos.side
+                    || entry != pos.entry
+                    || stop != pos.stop
+                    || target != pos.target
+                {
                     return Ok(("position_context_mismatch", None));
                 }
                 match proposal.action {
                     Action::Exit => return Ok(("ai_exit", Some(self.exit(q, p)))),
                     Action::AdjustStop => {
-                        let Some(stop) = proposal.stop else { return Ok(("rejected_stop", None)) };
+                        let Some(stop) = proposal.stop else {
+                            return Ok(("rejected_stop", None));
+                        };
                         let valid = match pos.side {
                             Side::Long => stop >= pos.stop && stop < q.bid,
                             Side::Short => stop <= pos.stop && stop > q.ask,
@@ -293,7 +306,9 @@ impl Account {
                         return Ok(("rejected_stop", None));
                     }
                     Action::AdjustTarget => {
-                        let Some(target) = proposal.target else { return Ok(("rejected_target", None)) };
+                        let Some(target) = proposal.target else {
+                            return Ok(("rejected_target", None));
+                        };
                         let valid = match pos.side {
                             Side::Long => target > q.ask && target >= pos.target,
                             Side::Short => target < q.bid && target <= pos.target,
@@ -310,7 +325,8 @@ impl Account {
             return Ok(("hold", None));
         }
 
-        if self.halted || self.balance <= 0.0
+        if self.halted
+            || self.balance <= 0.0
             || self.daily_losses >= self.day_start_balance * p.daily_loss_fraction
             || self.trades_day >= p.max_trades_day
         {
@@ -319,7 +335,8 @@ impl Account {
         let Some((id, context, proposal, completed)) = agreement else {
             return Ok(("flat", None));
         };
-        if !fresh(context, completed, q) || !validate(context, proposal)
+        if !fresh(context, completed, q)
+            || !validate(context, proposal)
             || !matches!(context.position, Position::Flat)
         {
             return Ok(("decision_rejected", None));
@@ -352,29 +369,47 @@ impl Account {
         let stop_fill = stop * (1.0 - sign * p.slippage_fraction);
         let target_fill = target * (1.0 - sign * p.slippage_fraction);
         let loss_per_unit = sign * (entry - stop_fill)
-            + (entry + stop_fill) * p.fee_per_side + entry * p.funding_buffer_fraction;
+            + (entry + stop_fill) * p.fee_per_side
+            + entry * p.funding_buffer_fraction;
         let reward_per_unit = sign * (target_fill - entry)
-            - (entry + target_fill) * p.fee_per_side - entry * p.funding_buffer_fraction;
-        if loss_per_unit <= 0.0 || reward_per_unit / loss_per_unit < p.min_net_rr
+            - (entry + target_fill) * p.fee_per_side
+            - entry * p.funding_buffer_fraction;
+        if loss_per_unit <= 0.0
+            || reward_per_unit / loss_per_unit < p.min_net_rr
             || loss_per_unit >= entry / p.leverage
         {
             return Ok(("risk_reward_or_margin_rejected", None));
         }
         let daily_remaining = self.day_start_balance * p.daily_loss_fraction - self.daily_losses;
         let drawdown_remaining = self.balance - self.peak * (1.0 - p.max_drawdown_fraction);
-        let budget = (self.balance * p.risk_fraction).min(daily_remaining).min(drawdown_remaining);
+        let budget = (self.balance * p.risk_fraction)
+            .min(daily_remaining)
+            .min(drawdown_remaining);
         let capital_per_unit = entry / p.leverage + entry * p.fee_per_side + loss_per_unit;
-        let step = if q.symbol == "BTCUSD" { p.btc_quantity_step } else { p.eth_quantity_step };
-        let quantity = ((budget / loss_per_unit).min(self.balance / capital_per_unit) / step).floor() * step;
-        if !price(quantity) || quantity < step
+        let step = if q.symbol == "BTCUSD" {
+            p.btc_quantity_step
+        } else {
+            p.eth_quantity_step
+        };
+        let quantity =
+            ((budget / loss_per_unit).min(self.balance / capital_per_unit) / step).floor() * step;
+        if !price(quantity)
+            || quantity < step
             || quantity * loss_per_unit > budget + 1e-9
             || quantity * capital_per_unit > self.balance + 1e-9
         {
             return Ok(("size_rejected", None));
         }
         self.position = Some(OpenPosition {
-            decision_id: id, symbol: q.symbol.clone(), side, opened_ns: q.observed_ns,
-            entry, stop, target, quantity, margin: entry * quantity / p.leverage,
+            decision_id: id,
+            symbol: q.symbol.clone(),
+            side,
+            opened_ns: q.observed_ns,
+            entry,
+            stop,
+            target,
+            quantity,
+            margin: entry * quantity / p.leverage,
             entry_fee: entry * quantity * p.fee_per_side,
             funding_buffer: entry * quantity * p.funding_buffer_fraction,
         });
@@ -384,9 +419,12 @@ impl Account {
 }
 
 fn fresh(c: &Context, completed: u64, q: &Quote) -> bool {
-    c.symbol == q.symbol && c.observed_ns <= completed && completed < q.observed_ns
+    c.symbol == q.symbol
+        && c.observed_ns <= completed
+        && completed < q.observed_ns
         && q.observed_ns - c.observed_ns <= TTL
-        && price(c.price) && (q.mid() / c.price - 1.0).abs() <= 0.002
+        && price(c.price)
+        && (q.mid() / c.price - 1.0).abs() <= 0.002
 }
 
 pub struct Engine {
@@ -415,11 +453,16 @@ impl Engine {
         if !p.valid() || !q.valid() {
             return Err("invalid policy or quote".into());
         }
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let stored: Option<(String, String)> = tx.query_row(
-            "SELECT policy_json,account_json FROM risk_state WHERE id=1", [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        ).optional()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stored: Option<(String, String)> = tx
+            .query_row(
+                "SELECT policy_json,account_json FROM risk_state WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
         let mut account = match stored {
             Some((policy, state)) => {
                 if serde_json::from_str::<Policy>(&policy)? != *p {
@@ -434,7 +477,8 @@ impl Engine {
         if let Some(id) = q.decision_id {
             let used = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM risk_used_decision WHERE id=?1)",
-                [id], |r| r.get::<_, bool>(0),
+                [id],
+                |r| r.get::<_, bool>(0),
             )?;
             if !used {
                 if let Ok((c, proposal, completed)) = memory.accepted(id) {
@@ -444,12 +488,19 @@ impl Engine {
                 }
             }
         }
-        let agreement = owned.as_ref().map(|(id,c,proposal,t)| (*id,c,proposal,*t));
+        let agreement = owned
+            .as_ref()
+            .map(|(id, c, proposal, t)| (*id, c, proposal, *t));
         let (status, closed) = account.step(p, q, agreement)?;
         if let Some((id, _, _, _)) = owned {
             tx.execute("INSERT INTO risk_used_decision VALUES (?1)", [id])?;
         }
-        let event = Event { status: status.into(), account, closed, simulated: true };
+        let event = Event {
+            status: status.into(),
+            account,
+            closed,
+            simulated: true,
+        };
         tx.execute(
             "INSERT INTO risk_event VALUES (?1,?2)",
             params![q.observed_ns, serde_json::to_string(&event)?],
@@ -457,7 +508,10 @@ impl Engine {
         tx.execute(
             "INSERT INTO risk_state VALUES (1,?1,?2) ON CONFLICT(id)
              DO UPDATE SET account_json=excluded.account_json",
-            params![serde_json::to_string(p)?, serde_json::to_string(&event.account)?],
+            params![
+                serde_json::to_string(p)?,
+                serde_json::to_string(&event.account)?
+            ],
         )?;
         tx.commit()?;
         Ok(event)
@@ -466,7 +520,9 @@ impl Engine {
 
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?.take(65_537).read_to_end(&mut bytes)?;
+    std::fs::File::open(path)?
+        .take(65_537)
+        .read_to_end(&mut bytes)?;
     if bytes.len() > 65_536 {
         return Err("paper input too large".into());
     }
@@ -478,7 +534,13 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
 pub fn barter_win_rate(account: &Account) -> Option<String> {
     use barter::statistic::metric::win_rate::WinRate;
     let wins = i64::try_from(account.wins).ok()?;
-    let total = i64::try_from(account.wins.checked_add(account.losses)?.checked_add(account.breakeven)?).ok()?;
+    let total = i64::try_from(
+        account
+            .wins
+            .checked_add(account.losses)?
+            .checked_add(account.breakeven)?,
+    )
+    .ok()?;
     WinRate::calculate(wins.into(), total.into()).map(|x| x.value.to_string())
 }
 
@@ -488,27 +550,52 @@ mod tests {
 
     fn policy() -> Policy {
         Policy {
-            initial_equity: 100.0, leverage: 2.0, risk_fraction: 0.02,
-            daily_loss_fraction: 0.05, max_drawdown_fraction: 0.1,
-            fee_per_side: 0.00059, slippage_fraction: 0.0,
-            funding_buffer_fraction: 0.0001, max_spread_fraction: 0.001,
-            min_net_rr: 1.2, max_trades_day: 3, max_hold_seconds: 3600,
-            btc_quantity_step: 0.001, eth_quantity_step: 0.01,
+            initial_equity: 100.0,
+            leverage: 2.0,
+            risk_fraction: 0.02,
+            daily_loss_fraction: 0.05,
+            max_drawdown_fraction: 0.1,
+            fee_per_side: 0.00059,
+            slippage_fraction: 0.0,
+            funding_buffer_fraction: 0.0001,
+            max_spread_fraction: 0.001,
+            min_net_rr: 1.2,
+            max_trades_day: 3,
+            max_hold_seconds: 3600,
+            btc_quantity_step: 0.001,
+            eth_quantity_step: 0.01,
         }
     }
 
     fn quote(t: u64, bid: f64, ask: f64) -> Quote {
-        Quote { symbol: "BTCUSD".into(), observed_ns: t * NS, bid, ask, decision_id: None }
+        Quote {
+            symbol: "BTCUSD".into(),
+            observed_ns: t * NS,
+            bid,
+            ask,
+            decision_id: None,
+        }
     }
 
     fn context() -> Context {
-        Context { symbol: "BTCUSD".into(), source: "delta".into(), observed_ns: 100*NS,
-            price: 100.0, frames: Vec::new(), position: Position::Flat }
+        Context {
+            symbol: "BTCUSD".into(),
+            source: "delta".into(),
+            observed_ns: 100 * NS,
+            price: 100.0,
+            frames: Vec::new(),
+            position: Position::Flat,
+        }
     }
 
     fn long() -> Proposal {
-        Proposal { action: Action::Long, entry: Some(100.05), stop: Some(99.0),
-            target: Some(103.0), reason: "fixture".into() }
+        Proposal {
+            action: Action::Long,
+            entry: Some(100.05),
+            stop: Some(99.0),
+            target: Some(103.0),
+            reason: "fixture".into(),
+        }
     }
 
     #[test]
@@ -517,11 +604,17 @@ mod tests {
         let mut a = Account::new(&p);
         let c = context();
         let proposal = long();
-        let result = a.step(&p, &quote(102,100.0,100.05), Some((1,&c,&proposal,101*NS))).unwrap();
+        let result = a
+            .step(
+                &p,
+                &quote(102, 100.0, 100.05),
+                Some((1, &c, &proposal, 101 * NS)),
+            )
+            .unwrap();
         assert_eq!(result.0, "paper_open");
         let pos = a.position.as_ref().unwrap();
         assert!(pos.quantity > 0.0 && pos.margin < a.balance);
-        let result = a.step(&p, &quote(103,98.5,98.55), None).unwrap();
+        let result = a.step(&p, &quote(103, 98.5, 98.55), None).unwrap();
         let trade = result.1.unwrap();
         assert_eq!(trade.exit_fill, 98.5);
         assert!(trade.net_usd < 0.0 && trade.fees_usd > 0.0);
@@ -534,9 +627,19 @@ mod tests {
         let p = policy();
         let c = context();
         let proposal = long();
-        for (t,bid,ask,completed) in [(102,100.0,100.05,103), (230,100.0,100.05,101), (102,99.9,100.1,101), (102,100.04,100.08,101)] {
+        for (t, bid, ask, completed) in [
+            (102, 100.0, 100.05, 103),
+            (230, 100.0, 100.05, 101),
+            (102, 99.9, 100.1, 101),
+            (102, 100.04, 100.08, 101),
+        ] {
             let mut a = Account::new(&p);
-            a.step(&p,&quote(t,bid,ask),Some((1,&c,&proposal,completed*NS))).unwrap();
+            a.step(
+                &p,
+                &quote(t, bid, ask),
+                Some((1, &c, &proposal, completed * NS)),
+            )
+            .unwrap();
             assert!(a.position.is_none());
         }
     }
@@ -547,14 +650,28 @@ mod tests {
         let c = context();
         let proposal = long();
         let mut a = Account::new(&p);
-        a.step(&p,&quote(102,100.0,100.05),Some((1,&c,&proposal,101*NS))).unwrap();
-        let t = a.step(&p,&quote(103,103.0,103.05),None).unwrap().1.unwrap();
+        a.step(
+            &p,
+            &quote(102, 100.0, 100.05),
+            Some((1, &c, &proposal, 101 * NS)),
+        )
+        .unwrap();
+        let t = a
+            .step(&p, &quote(103, 103.0, 103.05), None)
+            .unwrap()
+            .1
+            .unwrap();
         assert!(t.net_usd > 0.0);
-        assert_eq!(a.wins,1);
-        assert!(a.step(&p,&quote(103,103.0,103.05),None).is_err());
+        assert_eq!(a.wins, 1);
+        assert!(a.step(&p, &quote(103, 103.0, 103.05), None).is_err());
         let mut a = Account::new(&p);
-        a.step(&p,&quote(102,100.0,100.05),Some((1,&c,&proposal,101*NS))).unwrap();
-        a.step(&p,&quote(103,80.0,80.05),None).unwrap();
+        a.step(
+            &p,
+            &quote(102, 100.0, 100.05),
+            Some((1, &c, &proposal, 101 * NS)),
+        )
+        .unwrap();
+        a.step(&p, &quote(103, 80.0, 80.05), None).unwrap();
         assert!(a.halted);
     }
 
