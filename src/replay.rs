@@ -41,6 +41,8 @@ pub struct Stats {
     pub gaps: u64,
     pub gaps_with_position: u64,
     pub first_ns: Option<u64>,
+    pub recovery_ns: u64,
+    pub memory_errors: u64,
     pub last_ns: u64,
     pub realized_net_usd: f64,
     pub fees_usd: f64,
@@ -57,7 +59,7 @@ pub struct Report {
     pub stats: Stats,
     pub account: Account,
     pub closed: Option<ClosedTrade>,
-    pub data_coverage_complete: bool,
+    pub observed_continuity: bool,
     pub simulated: bool,
 }
 
@@ -142,6 +144,7 @@ impl Runner {
         let gap = stats.quotes > 0
             && (!input.continuous || q.observed_ns - stats.last_ns > settings.max_gap_seconds * NS);
         if gap {
+            stats.recovery_ns = q.observed_ns;
             stats.gaps += 1;
             if account.position.is_some() {
                 stats.gaps_with_position += 1;
@@ -152,7 +155,13 @@ impl Runner {
             None
         } else if settings.mode == Mode::Paper {
             // Live paper takes decisions only from memory, not untrusted stream IDs.
-            memory.latest_decision(&q.symbol, q.observed_ns)?
+            match memory.latest_decision(&q.symbol, q.observed_ns) {
+                Ok(id) => id,
+                Err(_) => {
+                    stats.memory_errors += 1;
+                    None
+                }
+            }
         } else {
             // Replay may reference recorded decisions only, not current AI inference.
             q.decision_id
@@ -165,11 +174,19 @@ impl Runner {
                 |r| r.get(0),
             )?;
             if !used {
-                let (c, proposal, completed) = memory.accepted(id)?;
-                if completed >= q.observed_ns || c.symbol != q.symbol {
-                    return Err("replay decision has future time or wrong symbol".into());
+                match memory.accepted(id) {
+                    Ok((c, proposal, completed))
+                        if completed < q.observed_ns && c.symbol == q.symbol =>
+                    {
+                        if c.observed_ns >= stats.recovery_ns {
+                            owned = Some((id, c, proposal, completed));
+                        }
+                    }
+                    _ if settings.mode == Mode::Paper => {
+                        stats.memory_errors += 1;
+                    }
+                    _ => return Err("invalid, future or wrong-symbol replay decision".into()),
                 }
-                owned = Some((id, c, proposal, completed));
             }
         }
         let agreement = owned.as_ref().map(|(id, c, p, t)| (*id, c, p, *t));
@@ -229,7 +246,7 @@ fn report(status: &str, account: Account, stats: Stats, closed: Option<ClosedTra
     Report {
         status: status.into(),
         // This is observed stream continuity only, not certification of full exchange capture.
-        data_coverage_complete: stats.quotes > 1 && stats.gaps == 0,
+        observed_continuity: stats.quotes > 1 && stats.gaps == 0,
         stats,
         account,
         closed,
@@ -286,10 +303,15 @@ mod tests {
 
     fn memory() -> (Memory, i64) {
         let m = Memory::open(Path::new(":memory:")).unwrap();
+        let id = record(&m, 100);
+        (m, id)
+    }
+
+    fn record(m: &Memory, t: u64) -> i64 {
         let c = Context {
             symbol: "BTCUSD".into(),
             source: "delta".into(),
-            observed_ns: 100 * NS,
+            observed_ns: t * NS,
             price: 100.0,
             frames: Vec::new(),
             position: Position::Flat,
@@ -301,13 +323,13 @@ mod tests {
             target: Some(103.0),
             reason: "fixture".into(),
         };
-        let id = m.begin(&c, 100 * NS).unwrap();
+        let id = m.begin(&c, t * NS).unwrap();
         m.record(
             id,
             1,
             Selection::parse("groq", "openai/gpt-oss-20b").unwrap(),
             &p,
-            101 * NS,
+            (t + 1) * NS,
         )
         .unwrap();
         m.record(
@@ -315,11 +337,11 @@ mod tests {
             2,
             Selection::parse("openrouter", "openrouter/free").unwrap(),
             &p,
-            101 * NS,
+            (t + 1) * NS,
         )
         .unwrap();
-        m.finish(id, Status::Agreement, 101 * NS).unwrap();
-        (m, id)
+        m.finish(id, Status::Agreement, (t + 1) * NS).unwrap();
+        id
     }
 
     fn input(t: u64, bid: f64, decision_id: Option<i64>, continuous: bool) -> Input {
@@ -352,7 +374,7 @@ mod tests {
         let closed = r.apply(&input(110, 98.5, None, false), &m, None).unwrap();
         assert_eq!(closed.closed.unwrap().exit_fill, 98.5);
         assert_eq!(closed.stats.gaps_with_position, 1);
-        assert!(!closed.data_coverage_complete);
+        assert!(!closed.observed_continuity);
         assert!(closed.stats.realized_net_usd < 0.0 && closed.stats.fees_usd > 0.0);
         assert!(closed.stats.max_equity_drawdown > 0.0);
         assert!(r.apply(&input(110, 100.0, None, true), &m, None).is_err());
@@ -383,12 +405,17 @@ mod tests {
             .apply(&input(107, 100.0, Some(id), true), &m, Some(107 * NS))
             .unwrap();
         assert!(gap.account.position.is_none());
-        let opened = r
+        let old = r
             .apply(&input(108, 100.0, None, true), &m, Some(108 * NS))
+            .unwrap();
+        assert!(old.account.position.is_none());
+        record(&m, 108);
+        let opened = r
+            .apply(&input(110, 100.0, None, true), &m, Some(110 * NS))
             .unwrap();
         assert_eq!(opened.status, "paper_open");
         let closed = r
-            .apply(&input(109, 103.0, None, true), &m, Some(109 * NS))
+            .apply(&input(111, 103.0, None, true), &m, Some(111 * NS))
             .unwrap();
         assert!(closed.stats.realized_net_usd > 0.0);
     }
@@ -407,7 +434,7 @@ mod tests {
                 .observed_ns,
             100 * NS
         );
-        assert!(read_input(&mut vec![b'x'; 9000].as_slice()).is_err());
+        assert!(read_input(&mut [b'x'; 9000].as_slice()).is_err());
         let path = std::env::temp_dir().join(format!(
             "m8-restart-{}-{}.db",
             std::process::id(),
