@@ -480,12 +480,11 @@ impl Engine {
                 [id],
                 |r| r.get::<_, bool>(0),
             )?;
-            if !used {
-                if let Ok((c, proposal, completed)) = memory.accepted(id) {
-                    if completed < q.observed_ns {
-                        owned = Some((id, c, proposal, completed));
-                    }
-                }
+            if !used
+                && let Ok((c, proposal, completed)) = memory.accepted(id)
+                && completed < q.observed_ns
+            {
+                owned = Some((id, c, proposal, completed));
             }
         }
         let agreement = owned
