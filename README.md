@@ -12,3 +12,5 @@ cargo run --locked
 The dashboard is loopback-only and read-only. Missing data is unavailable, not zero profit. Health is liveness only; readiness remains 503 for execution. No automatic AI dispatch. Configuration uses environment variables; do not commit secrets.
 
 See [milestones](docs/milestones.md), [M8 replay and paper](docs/m8-acceptance.md), and [M9 operations and deployment](docs/m9-acceptance.md). The existing collector is read-only. Paper execution uses a separate database per symbol. Deployment workflow is manual and requires pinned SSH credentials and compatible host architecture; do not expose the API directly to the internet.
+
+M10 adds an isolated, opt-in Delta India Demo adapter and production readiness checklist. See [M10 acceptance](docs/m10-acceptance.md). No unattended or live execution is enabled.
