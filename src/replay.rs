@@ -87,16 +87,20 @@ impl Runner {
                 reason TEXT NOT NULL, trade_json TEXT NOT NULL
              );",
         )?;
-        let saved: Option<String> = conn.query_row(
-            "SELECT settings FROM stream_state WHERE id=1", [],
-            |r| r.get(0),
-        ).optional()?;
+        let saved: Option<String> = conn
+            .query_row("SELECT settings FROM stream_state WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
         if let Some(saved) = saved {
             if serde_json::from_str::<Settings>(&saved)? != settings {
                 return Err("stream settings immutable".into());
             }
         } else {
-            let stats = Stats { equity: settings.policy.initial_equity, ..Stats::default() };
+            let stats = Stats {
+                equity: settings.policy.initial_equity,
+                ..Stats::default()
+            };
             conn.execute(
                 "INSERT INTO stream_state VALUES (1,?1,?2,?3)",
                 params![
@@ -122,16 +126,21 @@ impl Runner {
         }
         match (settings.mode, now) {
             (Mode::Replay, None) => {}
-            (Mode::Paper, Some(now)) if now.checked_sub(q.observed_ns).is_some_and(|age| age <= 5*NS) => {}
+            (Mode::Paper, Some(now))
+                if now
+                    .checked_sub(q.observed_ns)
+                    .is_some_and(|age| age <= 5 * NS) => {}
             _ => return Err("wrong clock mode, stale or future quote".into()),
         }
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (mut account, mut stats) = read_state(&tx)?;
         if q.observed_ns <= stats.last_ns {
             return Err("non-monotonic stream timestamp".into());
         }
-        let gap = stats.quotes > 0 && (!input.continuous
-            || q.observed_ns - stats.last_ns > settings.max_gap_seconds * NS);
+        let gap = stats.quotes > 0
+            && (!input.continuous || q.observed_ns - stats.last_ns > settings.max_gap_seconds * NS);
         if gap {
             stats.gaps += 1;
             if account.position.is_some() {
@@ -151,19 +160,21 @@ impl Runner {
         let mut owned = None;
         if let Some(id) = id {
             let used: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM stream_used WHERE id=?1)", [id], |r| r.get(0),
+                "SELECT EXISTS(SELECT 1 FROM stream_used WHERE id=?1)",
+                [id],
+                |r| r.get(0),
             )?;
             if !used {
                 let (c, proposal, completed) = memory.accepted(id)?;
                 if completed >= q.observed_ns || c.symbol != q.symbol {
                     return Err("replay decision has future time or wrong symbol".into());
                 }
-                owned = Some((id,c,proposal,completed));
+                owned = Some((id, c, proposal, completed));
             }
         }
-        let agreement = owned.as_ref().map(|(id,c,p,t)| (*id,c,p,*t));
+        let agreement = owned.as_ref().map(|(id, c, p, t)| (*id, c, p, *t));
         let (status, closed) = account.step(&settings.policy, q, agreement)?;
-        if let Some((id,_,_,_)) = owned {
+        if let Some((id, _, _, _)) = owned {
             tx.execute("INSERT INTO stream_used VALUES (?1)", [id])?;
         }
         stats.first_ns.get_or_insert(q.observed_ns);
@@ -171,9 +182,9 @@ impl Runner {
         stats.quotes += 1;
         stats.equity = account.equity(q, &settings.policy);
         account.peak = account.peak.max(stats.equity);
-        stats.max_equity_drawdown = stats.max_equity_drawdown.max(
-            (1.0 - stats.equity / account.peak).max(0.0)
-        );
+        stats.max_equity_drawdown = stats
+            .max_equity_drawdown
+            .max((1.0 - stats.equity / account.peak).max(0.0));
         if let Some(trade) = &closed {
             stats.realized_net_usd += trade.net_usd;
             stats.fees_usd += trade.fees_usd;
@@ -182,24 +193,36 @@ impl Runner {
             stats.gross_losses += (-trade.net_usd).max(0.0);
             tx.execute(
                 "INSERT INTO stream_trade VALUES (?1,?2,?3,?4)",
-                params![trade.decision_id,trade.closed_ns,status,serde_json::to_string(trade)?],
+                params![
+                    trade.decision_id,
+                    trade.closed_ns,
+                    status,
+                    serde_json::to_string(trade)?
+                ],
             )?;
         }
         tx.execute(
             "UPDATE stream_state SET account=?1, stats=?2 WHERE id=1",
-            params![serde_json::to_string(&account)?,serde_json::to_string(&stats)?],
+            params![
+                serde_json::to_string(&account)?,
+                serde_json::to_string(&stats)?
+            ],
         )?;
         tx.commit()?;
-        Ok(report(status,account,stats,closed))
+        Ok(report(status, account, stats, closed))
     }
 }
 
-fn read_state(conn: &Connection) -> Result<(Account,Stats)> {
-    let (account, stats): (String,String) = conn.query_row(
-        "SELECT account,stats FROM stream_state WHERE id=1", [],
-        |r| Ok((r.get(0)?,r.get(1)?)),
+fn read_state(conn: &Connection) -> Result<(Account, Stats)> {
+    let (account, stats): (String, String) = conn.query_row(
+        "SELECT account,stats FROM stream_state WHERE id=1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    Ok((serde_json::from_str(&account)?, serde_json::from_str(&stats)?))
+    Ok((
+        serde_json::from_str(&account)?,
+        serde_json::from_str(&stats)?,
+    ))
 }
 
 fn report(status: &str, account: Account, stats: Stats, closed: Option<ClosedTrade>) -> Report {
@@ -207,7 +230,10 @@ fn report(status: &str, account: Account, stats: Stats, closed: Option<ClosedTra
         status: status.into(),
         // This is observed stream continuity only, not certification of full exchange capture.
         data_coverage_complete: stats.quotes > 1 && stats.gaps == 0,
-        stats,account,closed,simulated:true,
+        stats,
+        account,
+        closed,
+        simulated: true,
     }
 }
 
@@ -228,93 +254,178 @@ pub fn read_input(reader: &mut impl BufRead) -> Result<Option<Input>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ai::Selection, decision::{Action, Context, Position, Proposal}, memory::Status};
+    use crate::{
+        ai::Selection,
+        decision::{Action, Context, Position, Proposal},
+        memory::Status,
+    };
 
     fn settings(mode: Mode) -> Settings {
         Settings {
-            mode, symbol:"BTCUSD".into(), max_gap_seconds:5,
-            policy:Policy {
-                initial_equity:100.0, leverage:2.0, risk_fraction:0.02,
-                daily_loss_fraction:0.05,max_drawdown_fraction:0.1,
-                fee_per_side:0.00059,slippage_fraction:0.0,funding_buffer_fraction:0.0001,
-                max_spread_fraction:0.001,min_net_rr:1.2,max_trades_day:3,max_hold_seconds:3600,
-                btc_quantity_step:0.001,eth_quantity_step:0.01,
+            mode,
+            symbol: "BTCUSD".into(),
+            max_gap_seconds: 5,
+            policy: Policy {
+                initial_equity: 100.0,
+                leverage: 2.0,
+                risk_fraction: 0.02,
+                daily_loss_fraction: 0.05,
+                max_drawdown_fraction: 0.1,
+                fee_per_side: 0.00059,
+                slippage_fraction: 0.0,
+                funding_buffer_fraction: 0.0001,
+                max_spread_fraction: 0.001,
+                min_net_rr: 1.2,
+                max_trades_day: 3,
+                max_hold_seconds: 3600,
+                btc_quantity_step: 0.001,
+                eth_quantity_step: 0.01,
             },
         }
     }
 
-    fn memory() -> (Memory,i64) {
+    fn memory() -> (Memory, i64) {
         let m = Memory::open(Path::new(":memory:")).unwrap();
-        let c = Context {symbol:"BTCUSD".into(),source:"delta".into(),observed_ns:100*NS,
-            price:100.0,frames:Vec::new(),position:Position::Flat};
-        let p = Proposal {action:Action::Long,entry:Some(100.05),stop:Some(99.0),
-            target:Some(103.0),reason:"fixture".into()};
-        let id = m.begin(&c,100*NS).unwrap();
-        m.record(id,1,Selection::parse("groq","openai/gpt-oss-20b").unwrap(),&p,101*NS).unwrap();
-        m.record(id,2,Selection::parse("openrouter","openrouter/free").unwrap(),&p,101*NS).unwrap();
-        m.finish(id,Status::Agreement,101*NS).unwrap();
-        (m,id)
+        let c = Context {
+            symbol: "BTCUSD".into(),
+            source: "delta".into(),
+            observed_ns: 100 * NS,
+            price: 100.0,
+            frames: Vec::new(),
+            position: Position::Flat,
+        };
+        let p = Proposal {
+            action: Action::Long,
+            entry: Some(100.05),
+            stop: Some(99.0),
+            target: Some(103.0),
+            reason: "fixture".into(),
+        };
+        let id = m.begin(&c, 100 * NS).unwrap();
+        m.record(
+            id,
+            1,
+            Selection::parse("groq", "openai/gpt-oss-20b").unwrap(),
+            &p,
+            101 * NS,
+        )
+        .unwrap();
+        m.record(
+            id,
+            2,
+            Selection::parse("openrouter", "openrouter/free").unwrap(),
+            &p,
+            101 * NS,
+        )
+        .unwrap();
+        m.finish(id, Status::Agreement, 101 * NS).unwrap();
+        (m, id)
     }
 
-    fn input(t:u64,bid:f64,decision_id:Option<i64>,continuous:bool) -> Input {
-        Input {quote:Quote {symbol:"BTCUSD".into(),observed_ns:t*NS,bid,ask:bid+0.05,decision_id},continuous}
+    fn input(t: u64, bid: f64, decision_id: Option<i64>, continuous: bool) -> Input {
+        Input {
+            quote: Quote {
+                symbol: "BTCUSD".into(),
+                observed_ns: t * NS,
+                bid,
+                ask: bid + 0.05,
+                decision_id,
+            },
+            continuous,
+        }
     }
 
     #[test]
     fn replay_causal_costs_and_gap_protection() {
-        let (m,id)=memory();
-        let mut r=Runner::open(Path::new(":memory:"),settings(Mode::Replay)).unwrap();
-        r.apply(&input(100,100.0,None,false),&m,None).unwrap();
-        assert!(r.apply(&input(101,100.0,Some(id),true),&m,None).is_err());
-        assert_eq!(r.summary().unwrap().stats.quotes,1);
-        let opened=r.apply(&input(102,100.0,Some(id),true),&m,None).unwrap();
-        assert_eq!(opened.status,"paper_open");
-        let closed=r.apply(&input(110,98.5,None,false),&m,None).unwrap();
-        assert_eq!(closed.closed.unwrap().exit_fill,98.5);
-        assert_eq!(closed.stats.gaps_with_position,1);
+        let (m, id) = memory();
+        let mut r = Runner::open(Path::new(":memory:"), settings(Mode::Replay)).unwrap();
+        r.apply(&input(100, 100.0, None, false), &m, None).unwrap();
+        assert!(
+            r.apply(&input(101, 100.0, Some(id), true), &m, None)
+                .is_err()
+        );
+        assert_eq!(r.summary().unwrap().stats.quotes, 1);
+        let opened = r
+            .apply(&input(102, 100.0, Some(id), true), &m, None)
+            .unwrap();
+        assert_eq!(opened.status, "paper_open");
+        let closed = r.apply(&input(110, 98.5, None, false), &m, None).unwrap();
+        assert_eq!(closed.closed.unwrap().exit_fill, 98.5);
+        assert_eq!(closed.stats.gaps_with_position, 1);
         assert!(!closed.data_coverage_complete);
-        assert!(closed.stats.realized_net_usd<0.0 && closed.stats.fees_usd>0.0);
-        assert!(closed.stats.max_equity_drawdown>0.0);
-        assert!(r.apply(&input(110,100.0,None,true),&m,None).is_err());
-        assert!(r.apply(&input(111,100.0,Some(id),true),&m,None).unwrap().account.position.is_none());
+        assert!(closed.stats.realized_net_usd < 0.0 && closed.stats.fees_usd > 0.0);
+        assert!(closed.stats.max_equity_drawdown > 0.0);
+        assert!(r.apply(&input(110, 100.0, None, true), &m, None).is_err());
+        assert!(
+            r.apply(&input(111, 100.0, Some(id), true), &m, None)
+                .unwrap()
+                .account
+                .position
+                .is_none()
+        );
     }
 
     #[test]
     fn paper_stale_future_and_recovery_quotes() {
-        let (m,id)=memory();
-        let mut r=Runner::open(Path::new(":memory:"),settings(Mode::Paper)).unwrap();
-        assert!(r.apply(&input(100,100.0,None,false),&m,Some(106*NS)).is_err());
-        assert!(r.apply(&input(100,100.0,None,false),&m,Some(99*NS)).is_err());
-        r.apply(&input(100,100.0,None,false),&m,Some(100*NS)).unwrap();
-        let gap=r.apply(&input(107,100.0,Some(id),true),&m,Some(107*NS)).unwrap();
+        let (m, id) = memory();
+        let mut r = Runner::open(Path::new(":memory:"), settings(Mode::Paper)).unwrap();
+        assert!(
+            r.apply(&input(100, 100.0, None, false), &m, Some(106 * NS))
+                .is_err()
+        );
+        assert!(
+            r.apply(&input(100, 100.0, None, false), &m, Some(99 * NS))
+                .is_err()
+        );
+        r.apply(&input(100, 100.0, None, false), &m, Some(100 * NS))
+            .unwrap();
+        let gap = r
+            .apply(&input(107, 100.0, Some(id), true), &m, Some(107 * NS))
+            .unwrap();
         assert!(gap.account.position.is_none());
-        let opened=r.apply(&input(108,100.0,None,true),&m,Some(108*NS)).unwrap();
-        assert_eq!(opened.status,"paper_open");
-        let closed=r.apply(&input(109,103.0,None,true),&m,Some(109*NS)).unwrap();
-        assert!(closed.stats.realized_net_usd>0.0);
+        let opened = r
+            .apply(&input(108, 100.0, None, true), &m, Some(108 * NS))
+            .unwrap();
+        assert_eq!(opened.status, "paper_open");
+        let closed = r
+            .apply(&input(109, 103.0, None, true), &m, Some(109 * NS))
+            .unwrap();
+        assert!(closed.stats.realized_net_usd > 0.0);
     }
 
     #[test]
     fn bounded_jsonl_and_restart() {
-        let q=input(100,100.0,None,false);
-        let mut bytes=serde_json::to_vec(&q).unwrap();
+        let q = input(100, 100.0, None, false);
+        let mut bytes = serde_json::to_vec(&q).unwrap();
         assert!(read_input(&mut bytes.as_slice()).is_err());
         bytes.push(b'\n');
-        assert_eq!(read_input(&mut bytes.as_slice()).unwrap().unwrap().quote.observed_ns,100*NS);
-        assert!(read_input(&mut vec![b'x';9000].as_slice()).is_err());
-        let path=std::env::temp_dir().join(format!("m8-restart-{}-{}.db",std::process::id(),crate::memory::clock_ns().unwrap()));
-        let (m,id)=memory();
+        assert_eq!(
+            read_input(&mut bytes.as_slice())
+                .unwrap()
+                .unwrap()
+                .quote
+                .observed_ns,
+            100 * NS
+        );
+        assert!(read_input(&mut vec![b'x'; 9000].as_slice()).is_err());
+        let path = std::env::temp_dir().join(format!(
+            "m8-restart-{}-{}.db",
+            std::process::id(),
+            crate::memory::clock_ns().unwrap()
+        ));
+        let (m, id) = memory();
         {
-            let mut r=Runner::open(&path,settings(Mode::Replay)).unwrap();
-            r.apply(&q,&m,None).unwrap();
-            r.apply(&input(102,100.0,Some(id),true),&m,None).unwrap();
+            let mut r = Runner::open(&path, settings(Mode::Replay)).unwrap();
+            r.apply(&q, &m, None).unwrap();
+            r.apply(&input(102, 100.0, Some(id), true), &m, None)
+                .unwrap();
         }
         {
-            let mut r=Runner::open(&path,settings(Mode::Replay)).unwrap();
+            let mut r = Runner::open(&path, settings(Mode::Replay)).unwrap();
             assert!(r.summary().unwrap().account.position.is_some());
-            assert!(r.apply(&q,&m,None).is_err());
-            r.apply(&input(103,103.0,None,true),&m,None).unwrap();
-            assert_eq!(r.summary().unwrap().account.wins,1);
+            assert!(r.apply(&q, &m, None).is_err());
+            r.apply(&input(103, 103.0, None, true), &m, None).unwrap();
+            assert_eq!(r.summary().unwrap().account.wins, 1);
         }
         std::fs::remove_file(path).unwrap();
     }

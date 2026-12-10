@@ -116,14 +116,19 @@ impl Memory {
     pub(crate) fn latest_decision(&self, symbol: &str, before: u64) -> Result<Option<i64>> {
         // The latest completed analysis wins, even if rejected. Never fall back to
         // an earlier agreement after a newer rejection. No future decision access.
-        let row: Option<(i64, String)> = self.conn.query_row(
-            "SELECT id,status FROM memory_decision WHERE symbol=?1
+        let row: Option<(i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT id,status FROM memory_decision WHERE symbol=?1
              AND completed_ns<?2 AND observed_ns>=?3
              ORDER BY completed_ns DESC,id DESC LIMIT 1",
-            params![symbol, before, before.saturating_sub(120_000_000_000)],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        ).optional()?;
-        Ok(row.filter(|(_, status)| status == "agreement").map(|(id, _)| id))
+                params![symbol, before, before.saturating_sub(120_000_000_000)],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(row
+            .filter(|(_, status)| status == "agreement")
+            .map(|(id, _)| id))
     }
 
     fn new(conn: Connection) -> Result<Self> {

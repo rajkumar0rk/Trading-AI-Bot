@@ -180,9 +180,11 @@ impl Account {
     }
 
     pub(crate) fn equity(&self, q: &Quote, p: &Policy) -> f64 {
-        self.balance + self.position.as_ref().map_or(0.0, |pos| {
-            net(pos, exit_fill(q, pos.side, p), p).0
-        })
+        self.balance
+            + self
+                .position
+                .as_ref()
+                .map_or(0.0, |pos| net(pos, exit_fill(q, pos.side, p), p).0)
     }
 
     fn rollover(&mut self, q: &Quote) {
