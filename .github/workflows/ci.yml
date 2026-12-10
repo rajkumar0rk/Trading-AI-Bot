@@ -50,6 +50,8 @@ jobs:
       - run: cargo tree --locked --all-features --depth 1
       - run: cargo clippy --locked --all-targets --features ai-rig -- -D warnings
       - run: cargo test --locked --all-targets --features ai-rig
+      - run: cargo test --locked --lib --features trading-barter risk::tests
+      - run: cargo clippy --locked --all-targets --features trading-barter -- -D warnings
       - name: Verify probe cannot run by default
         run: |
           set -euo pipefail

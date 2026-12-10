@@ -1,0 +1,16 @@
+{
+  "initial_equity": 100,
+  "leverage": 1,
+  "risk_fraction": 0.01,
+  "daily_loss_fraction": 0.03,
+  "max_drawdown_fraction": 0.1,
+  "fee_per_side": 0.00059,
+  "slippage_fraction": 0.0001,
+  "funding_buffer_fraction": 0.0005,
+  "max_spread_fraction": 0.0002,
+  "min_net_rr": 1.5,
+  "max_trades_day": 10,
+  "max_hold_seconds": 14400,
+  "btc_quantity_step": 0.001,
+  "eth_quantity_step": 0.01
+}
