@@ -22,6 +22,9 @@ jobs:
       - run: python3 -m unittest discover -s bridge -v
       - run: for script in deploy/*.sh; do bash -n "$script" || exit 1; done
       - run: node --check dashboard/dashboard.js
+      - name: Demo adapter disabled by default
+        run: |
+          if AI_DEMO_ENABLED=false python3 bridge/demo_adapter.py preflight --state-dir /nonexistent; then exit 1; fi
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
