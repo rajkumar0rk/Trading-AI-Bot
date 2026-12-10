@@ -1,22 +1,14 @@
 # Trading AI Bot
 
-A lightweight, event-driven Rust foundation for a 24/7 AI-assisted trading research engine. Hosted AI only; no local models or GPU. M1 is a non-trading foundation, not a strategy or a production deployment.
+Rust paper-only AI trading research. Hosted AI adapters, no local model hosting or real orders.
 
-## Run
-Install stable Rust with rustfmt and clippy.
+## Local dashboard
+
 ```sh
-cargo test
-cargo run
-curl http://127.0.0.1:8787/healthz
-curl http://127.0.0.1:8787/readyz
+cargo run --locked
+# http://127.0.0.1:8787/
 ```
-Health reports process liveness; readiness intentionally returns 503 in M1 because no market data or execution is wired. Configuration is via environment (see .env.example; no automatic dotenv loading). SQLite is created in ./state by default. Use a separate state directory from existing services.
 
-## Dependencies
-Rig and Barter are optional, pinned compile candidates; no provider or exchange clients are initialized in M1.
-```sh
-cargo check --all-targets --all-features
-```
-The normal runtime does not link either until a later milestone explicitly enables it.
+The dashboard is loopback-only and read-only. Missing data is unavailable, not zero profit. Health is liveness only; readiness remains 503 for execution. No automatic AI dispatch. Configuration uses environment variables; do not commit secrets.
 
-See [architecture](docs/architecture.md), [milestones](docs/milestones.md) and [M1 acceptance](docs/m1-acceptance.md). CI runs format, lint, tests and optional framework compilation. Do not enable order routing or paid AI calls in M1.
+See [milestones](docs/milestones.md), [M8 replay and paper](docs/m8-acceptance.md), and [M9 operations and deployment](docs/m9-acceptance.md). The existing collector is read-only. Paper execution uses a separate database per symbol. Deployment workflow is manual and requires pinned SSH credentials and compatible host architecture; do not expose the API directly to the internet.

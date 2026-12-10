@@ -1,0 +1,72 @@
+name: Deploy isolated paper dashboard
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: trading-ai-paper-deploy
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --all-targets --features ai-rig,trading-barter
+      - run: cargo build --locked --release --features ai-rig,trading-barter --bins --examples
+      - run: |
+          set -euo pipefail
+          bash deploy/package.sh bundle
+          tar -C bundle -czf trading-ai-release.tar.gz .
+          sha256sum trading-ai-release.tar.gz > trading-ai-release.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trading-ai-release
+          path: |
+            trading-ai-release.tar.gz
+            trading-ai-release.tar.gz.sha256
+          retention-days: 7
+  deploy:
+    needs: build
+    runs-on: ubuntu-22.04
+    environment: paper-vps
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: trading-ai-release
+      - name: Deploy via pinned SSH host key
+        shell: bash
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+          USERNAME: ${{ secrets.VPS_USER }}
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$KEY" && test -n "$KNOWN"
+          [[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$USERNAME" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN" > "$dir/known"
+          opts=(-i "$dir/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known" -o ConnectTimeout=15)
+          dest="$USERNAME@$HOST"
+          remote=$(ssh "${opts[@]}" "$dest" 'umask 077; mktemp -d /tmp/trading-ai-deploy.XXXXXXXX')
+          [[ "$remote" =~ ^/tmp/trading-ai-deploy\.[a-zA-Z0-9]+$ ]]
+          scp "${opts[@]}" trading-ai-release.tar.gz trading-ai-release.tar.gz.sha256 "$dest:$remote/"
+          ssh "${opts[@]}" "$dest" "bash -s -- '$remote' '$GITHUB_SHA'" <<'REMOTE'
+          set -euo pipefail
+          work=$1
+          sha=$2
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          sha256sum -c trading-ai-release.tar.gz.sha256
+          mkdir bundle
+          tar -xzf trading-ai-release.tar.gz -C bundle
+          bash bundle/deploy/install.sh "$sha" "$work/bundle"
+          REMOTE

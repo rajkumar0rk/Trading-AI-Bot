@@ -7,7 +7,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     storage::initialize(&config.state_dir)?;
     let listener = tokio::net::TcpListener::bind(config.bind_addr).await?;
     eprintln!(
-        "M1 foundation listening on {}; orders disabled",
+        "Trading AI Bot listening on {}; orders disabled",
         listener.local_addr()?
     );
     let monitor = match std::env::var("AI_TRIGGER_MONITOR").as_deref() {
@@ -17,7 +17,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     axum::serve(
         listener,
-        health::router().merge(trading_ai_bot::market::router(config.state_dir)),
+        health::router()
+            .merge(trading_ai_bot::dashboard::router(config.state_dir.clone()))
+            .merge(trading_ai_bot::market::router(config.state_dir)),
     )
     .with_graceful_shutdown(shutdown())
     .await?;

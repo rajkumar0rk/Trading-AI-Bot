@@ -1,0 +1,27 @@
+[Unit]
+Description=Trading AI Bot read-only dashboard and local trigger monitor
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/trading-ai-bot/current
+Environment=TRADING_MODE=paper
+Environment=ORDERS_ENABLED=false
+Environment=AI_PAID_FALLBACK=false
+Environment=AI_TRIGGER_MONITOR=true
+Environment=AI_DECISION_ENABLED=false
+Environment=AI_PROBE_ENABLED=false
+Environment=BIND_ADDR=127.0.0.1:8787
+Environment=STATE_DIR=%h/.local/share/trading-ai-bot/state
+ExecStart=%h/.local/share/trading-ai-bot/current/bin/trading-ai-bot
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=256M
+CPUQuota=35%
+TasksMax=32
+
+[Install]
+WantedBy=default.target
