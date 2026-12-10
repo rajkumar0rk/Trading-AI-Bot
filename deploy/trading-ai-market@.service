@@ -1,0 +1,20 @@
+[Unit]
+Description=Trading AI Bot read-only collector market adapter (%i)
+After=trading-ai-bot.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/trading-ai-bot/current
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=%h/.config/trading-ai-bot/collector.env
+ExecStart=/usr/bin/python3 bridge/collector_bridge.py --collector-root ${COLLECTOR_ROOT} --state-dir %h/.local/share/trading-ai-bot/state --symbol %i
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=160M
+CPUQuota=25%
+TasksMax=12
+
+[Install]
+WantedBy=default.target

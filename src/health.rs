@@ -13,7 +13,7 @@ struct Health {
 fn health(status: &'static str) -> Health {
     Health {
         status,
-        milestone: "M1",
+        milestone: "M9",
         trading_mode: "paper",
         orders_enabled: false,
         ai_paid_fallback: false,

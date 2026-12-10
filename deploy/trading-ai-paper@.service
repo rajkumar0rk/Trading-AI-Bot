@@ -1,0 +1,26 @@
+[Unit]
+Description=Trading AI Bot opt-in simulated paper stream (%i)
+After=trading-ai-bot.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/trading-ai-bot/current
+Environment=TRADING_MODE=paper
+Environment=ORDERS_ENABLED=false
+Environment=AI_PAID_FALLBACK=false
+Environment=AI_DECISION_ENABLED=false
+Environment=AI_PROBE_ENABLED=false
+Environment=PAPER_SIM_ENABLED=true
+Environment=STATE_DIR=%h/.local/share/trading-ai-bot/state
+EnvironmentFile=%h/.config/trading-ai-bot/collector.env
+ExecStart=/bin/bash deploy/paper-worker.sh %i
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=256M
+CPUQuota=35%
+TasksMax=24
+
+[Install]
+WantedBy=default.target
