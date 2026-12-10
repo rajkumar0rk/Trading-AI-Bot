@@ -4,7 +4,7 @@ use crate::{
     decision::{Context, Proposal, consensus, validate},
     quota::{Result, provider_name},
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{io::Read, path::Path, time::Duration};
 
@@ -104,6 +104,26 @@ pub fn clock_ns() -> Result<u64> {
 impl Memory {
     pub fn open(path: &Path) -> Result<Self> {
         Self::new(Connection::open(path)?)
+    }
+
+    /// Replay source is read-only; caller must supply an existing memory database.
+    pub fn open_read_only(path: &Path) -> Result<Self> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(Duration::from_secs(3))?;
+        Ok(Self { conn })
+    }
+
+    pub(crate) fn latest_decision(&self, symbol: &str, before: u64) -> Result<Option<i64>> {
+        // The latest completed analysis wins, even if rejected. Never fall back to
+        // an earlier agreement after a newer rejection. No future decision access.
+        let row: Option<(i64, String)> = self.conn.query_row(
+            "SELECT id,status FROM memory_decision WHERE symbol=?1
+             AND completed_ns<?2 AND observed_ns>=?3
+             ORDER BY completed_ns DESC,id DESC LIMIT 1",
+            params![symbol, before, before.saturating_sub(120_000_000_000)],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ).optional()?;
+        Ok(row.filter(|(_, status)| status == "agreement").map(|(id, _)| id))
     }
 
     fn new(conn: Connection) -> Result<Self> {

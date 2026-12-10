@@ -24,6 +24,10 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
       - run: cargo build --locked --release
+      - name: Verify paper worker disabled by default
+        run: |
+          set -euo pipefail
+          if PAPER_SIM_ENABLED=false cargo run --locked --example replay_paper -- paper BTCUSD missing missing missing; then exit 1; fi
       - name: Smoke test health and fail-closed startup
         shell: bash
         run: |

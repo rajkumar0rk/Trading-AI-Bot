@@ -65,7 +65,7 @@ pub struct Quote {
 }
 
 impl Quote {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         matches!(self.symbol.as_str(), "BTCUSD" | "ETHUSD")
             && self.observed_ns > 0
             && self.observed_ns <= i64::MAX as u64
@@ -162,7 +162,7 @@ fn net(position: &OpenPosition, exit: f64, p: &Policy) -> (f64, f64) {
 }
 
 impl Account {
-    fn new(p: &Policy) -> Self {
+    pub(crate) fn new(p: &Policy) -> Self {
         Self {
             balance: p.initial_equity,
             peak: p.initial_equity,
@@ -177,6 +177,12 @@ impl Account {
             breakeven: 0,
             position: None,
         }
+    }
+
+    pub(crate) fn equity(&self, q: &Quote, p: &Policy) -> f64 {
+        self.balance + self.position.as_ref().map_or(0.0, |pos| {
+            net(pos, exit_fill(q, pos.side, p), p).0
+        })
     }
 
     fn rollover(&mut self, q: &Quote) {
@@ -219,7 +225,7 @@ impl Account {
         }
     }
 
-    fn step(
+    pub(crate) fn step(
         &mut self,
         p: &Policy,
         q: &Quote,
