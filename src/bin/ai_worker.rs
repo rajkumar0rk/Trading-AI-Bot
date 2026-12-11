@@ -1,6 +1,13 @@
 //! Separate opt-in automatic paper research process. Never submits orders.
-use trading_ai_bot::{ai, config::Config, decision, memory::Memory, quota::{Policy, Result}, triggers};
 use std::{path::Path, time::Duration};
+use trading_ai_bot::{
+    ai,
+    config::Config,
+    decision,
+    memory::Memory,
+    quota::{Policy, Result},
+    triggers,
+};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
@@ -14,11 +21,18 @@ async fn main() -> Result<()> {
         std::env::var("AI_PAID_FALLBACK").ok().as_deref(),
     )?;
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [symbol] = args.as_slice() else {return Err("usage: ai_worker BTCUSD|ETHUSD".into());};
-    if !matches!(symbol.as_str(), "BTCUSD" | "ETHUSD") {return Err("unsupported symbol".into());}
+    let [symbol] = args.as_slice() else {
+        return Err("usage: ai_worker BTCUSD|ETHUSD".into());
+    };
+    if !matches!(symbol.as_str(), "BTCUSD" | "ETHUSD") {
+        return Err("unsupported symbol".into());
+    }
     let file = std::env::var("AI_QUOTA_FILE")?;
     let candidates = Policy::load(Path::new(&file))?.candidates();
-    if !candidates.iter().any(|a| candidates.iter().any(|b| a.provider()!=b.provider())) {
+    if !candidates
+        .iter()
+        .any(|a| candidates.iter().any(|b| a.provider() != b.provider()))
+    {
         return Err("two distinct configured providers required".into());
     }
     std::fs::create_dir_all(&config.state_dir)?;

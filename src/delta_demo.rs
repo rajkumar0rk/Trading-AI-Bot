@@ -519,9 +519,14 @@ struct PrivateStatus {
 fn subscription_mask(v: &Value) -> Option<u8> {
     let mut mask = 0;
     for channel in v["channels"].as_array()? {
-        if !channel["error"].is_null() { return None; }
+        if !channel["error"].is_null() {
+            return None;
+        }
         let base = match channel["name"].as_str()? {
-            "margins" => {mask |= 16;continue;}
+            "margins" => {
+                mask |= 16;
+                continue;
+            }
             "orders" => 0,
             "positions" => 2,
             "v2/user_trades" => 5,
@@ -530,7 +535,7 @@ fn subscription_mask(v: &Value) -> Option<u8> {
         for symbol in channel["symbols"].as_array()? {
             match symbol.as_str() {
                 Some("BTCUSD") => mask |= 1 << base,
-                Some("ETHUSD") => mask |= 1 << (base+1),
+                Some("ETHUSD") => mask |= 1 << (base + 1),
                 _ => return None,
             }
         }
@@ -539,81 +544,123 @@ fn subscription_mask(v: &Value) -> Option<u8> {
 }
 
 impl PrivateStatus {
-    fn message(&mut self,v: &Value, now:u64, expected:u64) -> Result<bool> {
-        ensure(v["type"]!="error" && v["action"]!="error" && v["success"]!=false,"private WS error")?;
-        if v["type"]=="key-auth" {
-            ensure(!self.authenticated&&v["success"]==true&&v["status_code"]==200,"private WS auth rejected")?;
-            self.authenticated=true;
+    fn message(&mut self, v: &Value, now: u64, expected: u64) -> Result<bool> {
+        ensure(
+            v["type"] != "error" && v["action"] != "error" && v["success"] != false,
+            "private WS error",
+        )?;
+        if v["type"] == "key-auth" {
+            ensure(
+                !self.authenticated && v["success"] == true && v["status_code"] == 200,
+                "private WS auth rejected",
+            )?;
+            self.authenticated = true;
             return Ok(true);
         }
-        ensure(self.authenticated,"private WS not authenticated")?;
-        match v["type"].as_str(){
-            Some("heartbeat")=>self.heartbeat_ns=now,
-            Some("subscriptions")=>self.mask |= subscription_mask(v).ok_or("invalid subscription ack")?,
-            Some("orders"|"positions"|"margins"|"v2/user_trades"|"user_trades")=>{
+        ensure(self.authenticated, "private WS not authenticated")?;
+        match v["type"].as_str() {
+            Some("heartbeat") => self.heartbeat_ns = now,
+            Some("subscriptions") => {
+                self.mask |= subscription_mask(v).ok_or("invalid subscription ack")?
+            }
+            Some("orders" | "positions" | "margins" | "v2/user_trades" | "user_trades") => {
                 // Identity, if present, must agree with the verified REST profile.
-                if !v["user_id"].is_null(){ensure(id(&v["user_id"])?==expected,"notification identity mismatch")?;}
-                if let Some(rows)=v["result"].as_array(){
-                    for row in rows{
-                        if !row["user_id"].is_null(){ensure(id(&row["user_id"])?==expected,"snapshot identity mismatch")?;}
+                if !v["user_id"].is_null() {
+                    ensure(
+                        id(&v["user_id"])? == expected,
+                        "notification identity mismatch",
+                    )?;
+                }
+                if let Some(rows) = v["result"].as_array() {
+                    for row in rows {
+                        if !row["user_id"].is_null() {
+                            ensure(
+                                id(&row["user_id"])? == expected,
+                                "snapshot identity mismatch",
+                            )?;
+                        }
                     }
                 }
-                self.notifications=self.notifications.saturating_add(1);
+                self.notifications = self.notifications.saturating_add(1);
             }
-            _=>{}
+            _ => {}
         }
         Ok(false)
     }
-    fn transport_ready(&self,now:u64)->bool {
-        self.authenticated && self.mask==127 && fresh(now,self.heartbeat_ns,35*NS)
+    fn transport_ready(&self, now: u64) -> bool {
+        self.authenticated && self.mask == 127 && fresh(now, self.heartbeat_ns, 35 * NS)
     }
 }
 
-fn private_report(dir:&Path,s:&PrivateStatus,rest:&str)->Result<()> {
-    let now=memory::clock_ns()?;
-    let path=dir.join("demo-private-status.json");
-    let tmp=dir.join(format!(".demo-private-{}.tmp",std::process::id()));
-    std::fs::write(&tmp,serde_json::to_vec(&json!({
-        "generated_ns":now,"authenticated":s.authenticated,
-        "subscription_mask":s.mask,"transport_ready":s.transport_ready(now),
-        "notifications":s.notifications,"rest_reconciliation":rest,
-        "ws_order_state_verified":false,"orders_enabled":false,
-    }))?)?;
-    std::fs::rename(tmp,path)?;
+fn private_report(dir: &Path, s: &PrivateStatus, rest: &str) -> Result<()> {
+    let now = memory::clock_ns()?;
+    let path = dir.join("demo-private-status.json");
+    let tmp = dir.join(format!(".demo-private-{}.tmp", std::process::id()));
+    std::fs::write(
+        &tmp,
+        serde_json::to_vec(&json!({
+            "generated_ns":now,"authenticated":s.authenticated,
+            "subscription_mask":s.mask,"transport_ready":s.transport_ready(now),
+            "notifications":s.notifications,"rest_reconciliation":rest,
+            "ws_order_state_verified":false,"orders_enabled":false,
+        }))?,
+    )?;
+    std::fs::rename(tmp, path)?;
     Ok(())
 }
 
-async fn private_monitor(c:&Demo,dir:&Path,expected:u64)->Result<Value>{
-    use futures_util::{SinkExt,StreamExt};
-    use tokio_tungstenite::{connect_async_with_config,tungstenite::{Message,protocol::WebSocketConfig}};
-    ensure(env_is("AI_DEMO_PRIVATE_WS","true"),"private monitor disabled")?;
-    ensure(!env_is("AI_DEMO_WRITE","YES"),"private monitor must use read-only configuration")?;
+async fn private_monitor(c: &Demo, dir: &Path, expected: u64) -> Result<Value> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::{
+        connect_async_with_config,
+        tungstenite::{Message, protocol::WebSocketConfig},
+    };
+    ensure(
+        env_is("AI_DEMO_PRIVATE_WS", "true"),
+        "private monitor disabled",
+    )?;
+    ensure(
+        !env_is("AI_DEMO_WRITE", "YES"),
+        "private monitor must use read-only configuration",
+    )?;
     std::fs::create_dir_all(dir)?;
-    let db_path=dir.join("demo-smoke.sqlite3");
-    let mut backoff=1_u64;
-    loop{
-        let mut status=PrivateStatus::default();
-        let mut rest="unverified";
-        private_report(dir,&status,rest)?;
+    let db_path = dir.join("demo-smoke.sqlite3");
+    let mut backoff = 1_u64;
+    loop {
+        let mut status = PrivateStatus::default();
+        let mut rest = "unverified";
+        private_report(dir, &status, rest)?;
         // A fresh authenticated identity check is required before each connection.
-        let identity=async{
-            let prefs=c.get("/v2/users/trading_preferences","").await?;
-            let p=c.get("/v2/profile","").await?;
-            profile(&prefs["result"],&p["result"],expected)
-        }.await;
-        if identity.is_ok(){
-            let config=WebSocketConfig::default().max_message_size(Some(1_048_576)).max_frame_size(Some(1_048_576));
-            if let Ok(Ok((mut ws,_)))=tokio::time::timeout(Duration::from_secs(10),connect_async_with_config(PRIVATE_WS,Some(config),true)).await{
-                let stamp=memory::clock_ns()?/NS;
-                let auth=json!({"type":"key-auth","payload":{"api-key":c.key,"timestamp":stamp,"signature":sign(&c.secret,"GET",&stamp.to_string(),"/live","","")}});
-                if ws.send(Message::Text(auth.to_string().into())).await.is_ok(){
-                    let mut timer=tokio::time::interval(Duration::from_secs(5));
+        let identity = async {
+            let prefs = c.get("/v2/users/trading_preferences", "").await?;
+            let p = c.get("/v2/profile", "").await?;
+            profile(&prefs["result"], &p["result"], expected)
+        }
+        .await;
+        if identity.is_ok() {
+            let config = WebSocketConfig::default()
+                .max_message_size(Some(1_048_576))
+                .max_frame_size(Some(1_048_576));
+            if let Ok(Ok((mut ws, _))) = tokio::time::timeout(
+                Duration::from_secs(10),
+                connect_async_with_config(PRIVATE_WS, Some(config), true),
+            )
+            .await
+            {
+                let stamp = memory::clock_ns()? / NS;
+                let auth = json!({"type":"key-auth","payload":{"api-key":c.key,"timestamp":stamp,"signature":sign(&c.secret,"GET",&stamp.to_string(),"/live","","")}});
+                if ws
+                    .send(Message::Text(auth.to_string().into()))
+                    .await
+                    .is_ok()
+                {
+                    let mut timer = tokio::time::interval(Duration::from_secs(5));
                     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                    let connected=std::time::Instant::now();
-                    let mut last_checked=0;
-                    let mut last_notifications=0;
-                    loop{
-                        tokio::select!{
+                    let connected = std::time::Instant::now();
+                    let mut last_checked = 0;
+                    let mut last_notifications = 0;
+                    loop {
+                        tokio::select! {
                             _=timer.tick()=>{
                                 let now=memory::clock_ns()?;
                                 if connected.elapsed()>Duration::from_secs(40)&&!status.transport_ready(now){break;}
@@ -665,10 +712,10 @@ async fn private_monitor(c:&Demo,dir:&Path,expected:u64)->Result<Value>{
                 }
             }
         }
-        private_report(dir,&PrivateStatus::default(),"unverified")?;
+        private_report(dir, &PrivateStatus::default(), "unverified")?;
         eprintln!("DEMO_PRIVATE disconnected; reconciliation unavailable");
         tokio::time::sleep(Duration::from_secs(backoff)).await;
-        backoff=(backoff*2).min(300);
+        backoff = (backoff * 2).min(300);
     }
 }
 
@@ -756,17 +803,35 @@ mod tests {
     }
     #[test]
     fn private_notifications_require_auth_and_fresh_heartbeat() {
-        let mut status=PrivateStatus::default();
-        let now=100*NS;
-        assert!(status.message(&json!({"type":"heartbeat"}),now,2).is_err());
-        assert!(status.message(&json!({"type":"key-auth","success":true,"status_code":200}),now,2).unwrap());
-        let ack=json!({"type":"subscriptions","channels":[{"name":"orders","symbols":["BTCUSD","ETHUSD"]},{"name":"positions","symbols":["BTCUSD","ETHUSD"]},{"name":"margins"},{"name":"v2/user_trades","symbols":["BTCUSD","ETHUSD"]}]});
-        status.message(&ack,now,2).unwrap();
+        let mut status = PrivateStatus::default();
+        let now = 100 * NS;
+        assert!(
+            status
+                .message(&json!({"type":"heartbeat"}), now, 2)
+                .is_err()
+        );
+        assert!(
+            status
+                .message(
+                    &json!({"type":"key-auth","success":true,"status_code":200}),
+                    now,
+                    2
+                )
+                .unwrap()
+        );
+        let ack = json!({"type":"subscriptions","channels":[{"name":"orders","symbols":["BTCUSD","ETHUSD"]},{"name":"positions","symbols":["BTCUSD","ETHUSD"]},{"name":"margins"},{"name":"v2/user_trades","symbols":["BTCUSD","ETHUSD"]}]});
+        status.message(&ack, now, 2).unwrap();
         assert!(!status.transport_ready(now));
-        status.message(&json!({"type":"heartbeat"}),now,2).unwrap();
+        status
+            .message(&json!({"type":"heartbeat"}), now, 2)
+            .unwrap();
         assert!(status.transport_ready(now));
-        assert!(!status.transport_ready(now+36*NS));
-        assert!(status.message(&json!({"type":"orders","user_id":3}),now,2).is_err());
+        assert!(!status.transport_ready(now + 36 * NS));
+        assert!(
+            status
+                .message(&json!({"type":"orders","user_id":3}), now, 2)
+                .is_err()
+        );
     }
 
     #[test]

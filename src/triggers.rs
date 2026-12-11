@@ -182,7 +182,9 @@ pub fn scan(dir: &Path) -> quota::Result<Vec<Candidate>> {
 
 /// Uses a separate persistent anchor from the dry-run monitor.
 pub fn scan_paper(dir: &Path, symbol: &str) -> quota::Result<Vec<Candidate>> {
-    if !matches!(symbol, "BTCUSD" | "ETHUSD") { return Err("unsupported paper symbol".into()); }
+    if !matches!(symbol, "BTCUSD" | "ETHUSD") {
+        return Err("unsupported paper symbol".into());
+    }
     scan_inner(dir, Some(symbol))
 }
 
@@ -194,10 +196,16 @@ fn scan_inner(dir: &Path, paper: Option<&str>) -> quota::Result<Vec<Candidate>> 
     )?;
     // Round up to avoid rejecting snapshots produced inside the current second.
     let now = i64::try_from(now_ns.div_ceil(NS))?;
-    let mut monitor = Monitor::open(&dir.join(if paper.is_some() {"ai-auto-triggers.sqlite3"} else {"ai-triggers.sqlite3"}))?;
+    let mut monitor = Monitor::open(&dir.join(if paper.is_some() {
+        "ai-auto-triggers.sqlite3"
+    } else {
+        "ai-triggers.sqlite3"
+    }))?;
     let mut result = Vec::new();
     for symbol in ["BTCUSD", "ETHUSD"] {
-        if paper.is_some_and(|s| s != symbol) { continue; }
+        if paper.is_some_and(|s| s != symbol) {
+            continue;
+        }
         let Some(s) = market::read_snapshot(dir.join(format!("market-{symbol}.json"))) else {
             continue;
         };
@@ -216,12 +224,26 @@ fn scan_inner(dir: &Path, paper: Option<&str>) -> quota::Result<Vec<Candidate>> 
             observed_ns: s.generated_ns,
         };
         let position_open = if paper.is_some() {
-            let Ok(account) = crate::replay::paper_account(dir, symbol, crate::memory::clock_ns()?) else {continue;};
-            if account.halted && account.position.is_none() {continue;}
+            let Ok(account) = crate::replay::paper_account(dir, symbol, crate::memory::clock_ns()?)
+            else {
+                continue;
+            };
+            if account.halted && account.position.is_none() {
+                continue;
+            }
             // Require indicator warmup for entries. Risk exits do not depend on AI.
-            if account.position.is_none() && (f.ema20.is_none() || f.ema50.is_none() || f.rsi14.is_none() || f.atr14.is_none()) {continue;}
+            if account.position.is_none()
+                && (f.ema20.is_none()
+                    || f.ema50.is_none()
+                    || f.rsi14.is_none()
+                    || f.atr14.is_none())
+            {
+                continue;
+            }
             account.position.is_some()
-        } else { false };
+        } else {
+            false
+        };
         if let Some(candidate) = monitor.evaluate(&obs, now, position_open)? {
             result.push(candidate);
         }

@@ -286,23 +286,31 @@ mod hosted {
             let account = crate::replay::paper_account(dir, symbol, now_ns()?)?;
             match account.position {
                 Some(p) if p.opened_ns <= s.generated_ns => (
-                    Position::Open {side:p.side,entry:p.entry,stop:p.stop,target:p.target},
+                    Position::Open {
+                        side: p.side,
+                        entry: p.entry,
+                        stop: p.stop,
+                        target: p.target,
+                    },
                     Some(p.decision_id),
                 ),
                 Some(_) => return Err("paper position newer than market observation".into()),
-                None => (Position::Flat,None),
+                None => (Position::Flat, None),
             }
         } else {
-            (Position::Flat,None)
+            (Position::Flat, None)
         };
-        Ok((Context {
-            symbol: s.symbol,
-            source: s.source,
-            observed_ns: s.generated_ns,
-            price: s.price.ok_or("missing price")?,
-            frames,
-            position,
-        },owner))
+        Ok((
+            Context {
+                symbol: s.symbol,
+                source: s.source,
+                observed_ns: s.generated_ns,
+                price: s.price.ok_or("missing price")?,
+                frames,
+                position,
+            },
+            owner,
+        ))
     }
 
     async fn analyze(
@@ -413,7 +421,8 @@ mod hosted {
                 analyze(&context, &policy, &mut ledger, &independent, &history).await?;
             memory.record(id, 2, verifier, &other, now_ns()?)?;
             let (current, current_owner) = read_context(&config.state_dir, symbol, paper)?;
-            let fresh = current_owner == owner && current.position == context.position
+            let fresh = current_owner == owner
+                && current.position == context.position
                 && current.source == context.source
                 && current.observed_ns >= context.observed_ns
                 && now_ns()?
