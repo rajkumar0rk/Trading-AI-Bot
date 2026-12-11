@@ -243,21 +243,21 @@ impl Market {
     }
     fn trade(&mut self, price: f64, stamp: u64) {
         let minute = stamp / MINUTE;
-        if let Some(c) = self.candle {
-            if minute > c.minute {
-                if minute != c.minute + 1 {
-                    self.frames = FRAMES.into_iter().map(Frame::new).collect();
-                    self.first_partial = true;
-                } else {
-                    if !self.first_partial {
-                        for f in &mut self.frames {
-                            f.add(c);
-                        }
+        if let Some(c) = self.candle
+            && minute > c.minute
+        {
+            if minute != c.minute + 1 {
+                self.frames = FRAMES.into_iter().map(Frame::new).collect();
+                self.first_partial = true;
+            } else {
+                if !self.first_partial {
+                    for f in &mut self.frames {
+                        f.add(c);
                     }
-                    self.first_partial = false;
                 }
-                self.candle = None;
+                self.first_partial = false;
             }
+            self.candle = None;
         }
         let c = self.candle.get_or_insert(Candle {
             minute,
