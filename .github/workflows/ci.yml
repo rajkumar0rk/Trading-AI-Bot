@@ -29,6 +29,7 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
       - run: cargo build --locked --release
+      - run: cargo run --locked --release --example latency_bench
       - name: Verify paper worker disabled by default
         run: |
           set -euo pipefail

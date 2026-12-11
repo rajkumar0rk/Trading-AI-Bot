@@ -21,13 +21,16 @@ for symbol in BTCUSD ETHUSD; do
     fi
   done
 done
+if systemctl --user is-active --quiet trading-ai-demo-monitor.service; then
+  echo "Stop trading-ai-demo-monitor.service before upgrading" >&2; exit 1
+fi
 target="$root/releases/$release"
 test ! -e "$target"
 stage=$(mktemp -d "$root/releases/.stage.XXXXXXXX")
 previous=""
 if [[ -L "$root/current" ]]; then previous=$(readlink "$root/current"); fi
 backup=$(mktemp -d "$root/.units.XXXXXXXX")
-names=(trading-ai-bot.service trading-ai-market@.service trading-ai-paper@.service trading-ai-ai@.service)
+names=(trading-ai-bot.service trading-ai-market@.service trading-ai-paper@.service trading-ai-ai@.service trading-ai-demo-monitor.service)
 for unit in "${names[@]}"; do
   if [[ -f "$units/$unit" ]]; then cp "$units/$unit" "$backup/$unit"; fi
 done

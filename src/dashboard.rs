@@ -116,7 +116,19 @@ fn status(dir: &Path, now: u64) -> Value {
             "paper":paper(dir,symbol,now).unwrap_or_else(unavailable)})
         })
         .collect();
-    json!({"status":"read_only","orders_enabled":false,"automatic_ai":false,
+    let private_ws=std::fs::File::open(dir.join("demo-private-status.json")).ok()
+        .and_then(|file| {
+            use std::io::Read;
+            let mut bytes=Vec::new();
+            file.take(4097).read_to_end(&mut bytes).ok()?;
+            if bytes.len()>4096{return None;}
+            serde_json::from_slice::<Value>(&bytes).ok()
+        })
+        .filter(|v|v["generated_ns"].as_u64().and_then(|t|now.checked_sub(t)).is_some_and(|age|age<=15*NS))
+        .map_or_else(unavailable,|v|json!({"status":"available","authenticated":v["authenticated"]==true,
+            "transport_ready":v["transport_ready"]==true,"rest_reconciliation":v["rest_reconciliation"],
+            "ws_order_state_verified":false,"orders_enabled":false}));
+    json!({"status":"read_only","orders_enabled":false,"automatic_ai":false,"demo_private":private_ws,
         "ai_paid_fallback":false,"generated_ns":now,"symbols":symbols,
         "quota":quota(dir,now).unwrap_or_else(unavailable)})
 }
