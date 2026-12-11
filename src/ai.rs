@@ -126,8 +126,9 @@ mod hosted {
         ledger: &mut crate::quota::Ledger,
         candidates: &[Selection],
         prompt: &str,
+        priority: crate::quota::Priority,
     ) -> Result<(Selection, String), &'static str> {
-        use crate::quota::{Priority, unix_seconds};
+        use crate::quota::unix_seconds;
         authorize(
             std::env::var("AI_DECISION_ENABLED").ok().as_deref(),
             std::env::var("AI_FREE_TIER_CONFIRMED").ok().as_deref(),
@@ -139,7 +140,7 @@ mod hosted {
         let estimate = i64::try_from(prompt.len()).map_err(|_| "invalid prompt")? + 2048;
         let now = unix_seconds().map_err(|_| "invalid quota clock")?;
         let reservation = ledger
-            .reserve(policy, candidates, now, estimate, Priority::Routine)
+            .reserve(policy, candidates, now, estimate, priority)
             .map_err(|_| "quota reservation failed")?
             .ok_or("no eligible free model")?;
         let selection = reservation.selection;

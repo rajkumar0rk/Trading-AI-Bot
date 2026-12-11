@@ -15,19 +15,22 @@ flock -n 9
 systemctl --user show-environment >/dev/null
 # Do not upgrade while a paper worker or adapter is active; operator must stop it explicitly.
 for symbol in BTCUSD ETHUSD; do
-  for service in trading-ai-market trading-ai-paper; do
+  for service in trading-ai-ai trading-ai-market trading-ai-paper; do
     if systemctl --user is-active --quiet "$service@$symbol.service"; then
       echo "Stop $service@$symbol.service before upgrading" >&2; exit 1
     fi
   done
 done
+if systemctl --user is-active --quiet trading-ai-demo-monitor.service; then
+  echo "Stop trading-ai-demo-monitor.service before upgrading" >&2; exit 1
+fi
 target="$root/releases/$release"
 test ! -e "$target"
 stage=$(mktemp -d "$root/releases/.stage.XXXXXXXX")
 previous=""
 if [[ -L "$root/current" ]]; then previous=$(readlink "$root/current"); fi
 backup=$(mktemp -d "$root/.units.XXXXXXXX")
-names=(trading-ai-bot.service trading-ai-market@.service trading-ai-paper@.service)
+names=(trading-ai-bot.service trading-ai-market@.service trading-ai-paper@.service trading-ai-ai@.service trading-ai-demo-monitor.service)
 for unit in "${names[@]}"; do
   if [[ -f "$units/$unit" ]]; then cp "$units/$unit" "$backup/$unit"; fi
 done
@@ -55,9 +58,9 @@ trap rollback EXIT
 cp -a "$bundle/." "$stage/"
 test -x "$stage/bin/trading-ai-bot"
 test -x "$stage/bin/replay_paper"
-if [[ ! -f "$config/collector.env" ]]; then
-  printf 'COLLECTOR_ROOT=/var/lib/btc-market-data\n' >"$config/collector.env"
-fi
+test -x "$stage/bin/market_worker"
+test -x "$stage/bin/delta_demo"
+test -x "$stage/bin/ai_worker"
 # Never overwrite an existing risk policy.
 if [[ ! -f "$config/paper-risk.json" ]]; then cp "$stage/config/paper-risk.example.json" "$config/paper-risk.json"; fi
 mv "$stage" "$target"

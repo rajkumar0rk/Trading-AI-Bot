@@ -1,13 +1,13 @@
 [Unit]
 Description=Trading AI Bot read-only collector market adapter (%i)
 After=trading-ai-bot.service
+Conflicts=trading-ai-paper@%i.service
 
 [Service]
 Type=simple
 WorkingDirectory=%h/.local/share/trading-ai-bot/current
-Environment=PYTHONUNBUFFERED=1
-EnvironmentFile=%h/.config/trading-ai-bot/collector.env
-ExecStart=/usr/bin/python3 bridge/collector_bridge.py --collector-root ${COLLECTOR_ROOT} --state-dir %h/.local/share/trading-ai-bot/state --symbol %i
+Environment=STATE_DIR=%h/.local/share/trading-ai-bot/state
+ExecStart=%h/.local/share/trading-ai-bot/current/bin/market_worker observe %i
 Restart=on-failure
 RestartSec=5
 UMask=0077

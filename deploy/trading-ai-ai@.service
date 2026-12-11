@@ -1,0 +1,25 @@
+[Unit]
+Description=Trading AI Bot opt-in paper AI analysis (%i)
+After=trading-ai-paper@%i.service
+Requires=trading-ai-paper@%i.service
+BindsTo=trading-ai-paper@%i.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/trading-ai-bot/current
+Environment=TRADING_MODE=paper
+Environment=ORDERS_ENABLED=false
+Environment=AI_PAID_FALLBACK=false
+Environment=STATE_DIR=%h/.local/share/trading-ai-bot/state
+EnvironmentFile=%h/.config/trading-ai-bot/ai.env
+ExecStart=%h/.local/share/trading-ai-bot/current/bin/ai_worker %i
+Restart=on-failure
+RestartSec=30
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=256M
+CPUQuota=25%
+TasksMax=24
+
+[Install]
+WantedBy=default.target

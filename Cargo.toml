@@ -2,6 +2,7 @@
 name = "trading-ai-bot"
 version = "0.1.0"
 edition = "2024"
+default-run = "trading-ai-bot"
 publish = false
 
 [features]
@@ -18,6 +19,13 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 rig-core = { version = "=0.47.2", features = ["reqwest"], optional = true }
 barter = { version = "=0.14.0", optional = true }
 
+# Already present in the M1-M10 lockfile; native public feed and Demo REST.
+futures-util = { version = "=0.3.34", features = ["sink"] }
+tokio-tungstenite = { version = "=0.29.0", features = ["rustls-tls-webpki-roots"] }
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-webpki-roots"] }
+ring = "=0.17.14"
+rust_decimal = "=1.43.0"
+
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 
@@ -32,4 +40,9 @@ required-features = ["ai-rig"]
 
 [[example]]
 name = "ai_decision"
+required-features = ["ai-rig"]
+
+[[bin]]
+name = "ai_worker"
+path = "src/bin/ai_worker.rs"
 required-features = ["ai-rig"]

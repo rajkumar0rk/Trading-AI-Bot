@@ -290,7 +290,8 @@ impl Account {
                 else {
                     return Ok(("position_context_mismatch", None));
                 };
-                if side != pos.side
+                if context.observed_ns < pos.opened_ns
+                    || side != pos.side
                     || entry != pos.entry
                     || stop != pos.stop
                     || target != pos.target

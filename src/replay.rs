@@ -230,6 +230,40 @@ impl Runner {
     }
 }
 
+/// Read a fresh, committed paper account, never create an absent database.
+pub fn paper_account(dir: &Path, symbol: &str, now: u64) -> Result<Account> {
+    let name = match symbol {
+        "BTCUSD" => "paper-btc.sqlite3",
+        "ETHUSD" => "paper-eth.sqlite3",
+        _ => return Err("unsupported paper symbol".into()),
+    };
+    let conn =
+        Connection::open_with_flags(dir.join(name), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.busy_timeout(Duration::from_millis(100))?;
+    let settings: String =
+        conn.query_row("SELECT settings FROM stream_state WHERE id=1", [], |r| {
+            r.get(0)
+        })?;
+    let settings: Settings = serde_json::from_str(&settings)?;
+    let (account, stats) = read_state(&conn)?;
+    if settings.mode != Mode::Paper
+        || settings.symbol != symbol
+        || !settings.policy.valid()
+        || stats.last_ns == 0
+        || account.last_ns != stats.last_ns
+        || !now
+            .checked_sub(stats.last_ns)
+            .is_some_and(|age| age <= 5 * NS)
+        || account
+            .position
+            .as_ref()
+            .is_some_and(|p| p.symbol != symbol || p.opened_ns > stats.last_ns)
+    {
+        return Err("paper position context unavailable or stale".into());
+    }
+    Ok(account)
+}
+
 fn read_state(conn: &Connection) -> Result<(Account, Stats)> {
     let (account, stats): (String, String) = conn.query_row(
         "SELECT account,stats FROM stream_state WHERE id=1",
