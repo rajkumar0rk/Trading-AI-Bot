@@ -68,6 +68,9 @@ jobs:
           set -euo pipefail
           if AI_PROBE_ENABLED=false cargo run --locked --features ai-rig --example ai_probe -- groq openai/gpt-oss-20b; then exit 1; fi
 
+      - name: Verify automatic paper analysis disabled by default
+        run: |
+          if AI_AUTO_DISPATCH=false cargo run --locked --features ai-rig --bin ai_worker -- BTCUSD; then exit 1; fi
       - name: Verify decision research cannot run by default
         run: |
           set -euo pipefail

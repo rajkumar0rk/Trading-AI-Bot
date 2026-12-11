@@ -41,3 +41,8 @@ required-features = ["ai-rig"]
 [[example]]
 name = "ai_decision"
 required-features = ["ai-rig"]
+
+[[bin]]
+name = "ai_worker"
+path = "src/bin/ai_worker.rs"
+required-features = ["ai-rig"]

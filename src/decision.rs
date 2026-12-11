@@ -13,7 +13,7 @@ pub enum Side {
     Short,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Position {
     Flat,
@@ -258,7 +258,7 @@ mod hosted {
         )?)
     }
 
-    fn read_context(dir: &Path, symbol: &str) -> Result<Context> {
+    fn read_context(dir: &Path, symbol: &str, paper: bool) -> Result<(Context, Option<i64>)> {
         if !matches!(symbol, "BTCUSD" | "ETHUSD") {
             return Err("unsupported symbol".into());
         }
@@ -282,14 +282,27 @@ mod hosted {
                     .filter(|s| matches!(s.as_str(), "bullish" | "bearish" | "flat")),
             })
             .collect();
-        Ok(Context {
+        let (position, owner) = if paper {
+            let account = crate::replay::paper_account(dir, symbol, now_ns()?)?;
+            match account.position {
+                Some(p) if p.opened_ns <= s.generated_ns => (
+                    Position::Open {side:p.side,entry:p.entry,stop:p.stop,target:p.target},
+                    Some(p.decision_id),
+                ),
+                Some(_) => return Err("paper position newer than market observation".into()),
+                None => (Position::Flat,None),
+            }
+        } else {
+            (Position::Flat,None)
+        };
+        Ok((Context {
             symbol: s.symbol,
             source: s.source,
             observed_ns: s.generated_ns,
             price: s.price.ok_or("missing price")?,
             frames,
-            position: Position::Flat,
-        })
+            position,
+        },owner))
     }
 
     async fn analyze(
@@ -304,6 +317,7 @@ mod hosted {
             ledger,
             candidates,
             &memory_prompt(context, None, history)?,
+            priority(context),
         )
         .await?;
         let proposal = match parse_turn(&text)? {
@@ -315,6 +329,7 @@ mod hosted {
                     ledger,
                     &[selection],
                     &memory_prompt(context, Some(&extra), history)?,
+                    priority(context),
                 )
                 .await?;
                 match parse_turn(&text)? {
@@ -327,6 +342,14 @@ mod hosted {
             return Err("invalid proposal".into());
         }
         Ok((selection, proposal))
+    }
+
+    fn priority(context: &Context) -> crate::quota::Priority {
+        if matches!(context.position, Position::Open { .. }) {
+            crate::quota::Priority::PositionReview
+        } else {
+            crate::quota::Priority::Routine
+        }
     }
 
     fn memory_prompt(
@@ -343,6 +366,18 @@ mod hosted {
 
     /// One-shot manual paper research. Never called by the running monitor.
     pub async fn run(symbol: &str) -> Result<Report> {
+        run_inner(symbol, false).await
+    }
+
+    /// Only simulated positions from the local paper worker; no exchange authority.
+    pub async fn run_paper(symbol: &str) -> Result<Report> {
+        if std::env::var("AI_AUTO_DISPATCH").as_deref() != Ok("true") {
+            return Err("automatic paper analysis disabled".into());
+        }
+        run_inner(symbol, true).await
+    }
+
+    async fn run_inner(symbol: &str, paper: bool) -> Result<Report> {
         let config = crate::config::Config::from_env()?;
         crate::ai::authorize(
             std::env::var("AI_DECISION_ENABLED").ok().as_deref(),
@@ -351,7 +386,7 @@ mod hosted {
         )?;
         let policy_file = std::env::var("AI_QUOTA_FILE").map_err(|_| "quota policy required")?;
         let policy = Policy::load(Path::new(&policy_file))?;
-        let context = read_context(&config.state_dir, symbol)?;
+        let (context, owner) = read_context(&config.state_dir, symbol, paper)?;
         let mut ledger = Ledger::open(&config.state_dir.join("ai-quota.sqlite3"))?;
         let candidates = policy.candidates();
         if !candidates
@@ -377,8 +412,9 @@ mod hosted {
             let (verifier, other) =
                 analyze(&context, &policy, &mut ledger, &independent, &history).await?;
             memory.record(id, 2, verifier, &other, now_ns()?)?;
-            let current = read_context(&config.state_dir, symbol)?;
-            let fresh = current.source == context.source
+            let (current, current_owner) = read_context(&config.state_dir, symbol, paper)?;
+            let fresh = current_owner == owner && current.position == context.position
+                && current.source == context.source
                 && current.observed_ns >= context.observed_ns
                 && now_ns()?
                     .checked_sub(context.observed_ns)
@@ -415,7 +451,7 @@ mod hosted {
 }
 
 #[cfg(feature = "ai-rig")]
-pub use hosted::run;
+pub use hosted::{run, run_paper};
 
 #[cfg(test)]
 mod tests {

@@ -25,7 +25,10 @@ async fn main() -> Result<()> {
                 _ => return Err("invalid symbol".into()),
             };
             let p: Policy = read_json(Path::new(policy))?;
-            let memory = Memory::open_read_only(&config.state_dir.join("ai-memory.sqlite3"))?;
+            std::fs::create_dir_all(&config.state_dir)?;
+            let memory_path = config.state_dir.join("ai-memory.sqlite3");
+            Memory::open(&memory_path)?;
+            let memory = Memory::open_read_only(&memory_path)?;
             let mut runner = Runner::open(
                 &config.state_dir.join(format!("paper-{suffix}.sqlite3")),
                 Settings {
