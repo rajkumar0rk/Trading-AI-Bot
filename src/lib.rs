@@ -2,6 +2,8 @@ pub mod ai;
 pub mod config;
 pub mod dashboard;
 pub mod decision;
+pub mod delta_demo;
+pub mod feed;
 pub mod health;
 pub mod market;
 pub mod memory;

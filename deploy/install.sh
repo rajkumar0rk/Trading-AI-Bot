@@ -55,9 +55,8 @@ trap rollback EXIT
 cp -a "$bundle/." "$stage/"
 test -x "$stage/bin/trading-ai-bot"
 test -x "$stage/bin/replay_paper"
-if [[ ! -f "$config/collector.env" ]]; then
-  printf 'COLLECTOR_ROOT=/var/lib/btc-market-data\n' >"$config/collector.env"
-fi
+test -x "$stage/bin/market_worker"
+test -x "$stage/bin/delta_demo"
 # Never overwrite an existing risk policy.
 if [[ ! -f "$config/paper-risk.json" ]]; then cp "$stage/config/paper-risk.example.json" "$config/paper-risk.json"; fi
 mv "$stage" "$target"

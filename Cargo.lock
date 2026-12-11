@@ -2857,11 +2857,16 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "barter",
+ "futures-util",
+ "reqwest 0.12.28",
  "rig-core",
+ "ring",
  "rusqlite",
+ "rust_decimal",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-tungstenite 0.29.0",
  "tower",
 ]
 
