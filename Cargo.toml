@@ -2,6 +2,7 @@
 name = "trading-ai-bot"
 version = "0.1.0"
 edition = "2024"
+default-run = "trading-ai-bot"
 publish = false
 
 [features]

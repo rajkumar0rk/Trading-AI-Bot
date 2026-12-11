@@ -195,7 +195,8 @@ pub async fn run(dir:&Path,symbol:&str,mut on_quote:impl FnMut(Input)->Result<()
         market.reset();publish(dir,&market)?;
         let config=WebSocketConfig::default().max_message_size(Some(2*1024*1024)).max_frame_size(Some(2*1024*1024));
         let result=tokio::time::timeout(Duration::from_secs(15),connect_async_with_config(PUBLIC,Some(config),true)).await;
-        if let Ok(Ok((mut ws,_)))=result {
+        match result {
+        Ok(Ok((mut ws,_)))=>{
             let sub=json!({"type":"subscribe","payload":{"channels":[{"name":"trades","symbols":[symbol]},{"name":"ob_updates","symbols":[symbol]}]}});
             if ws.send(Message::Text(sub.to_string().into())).await.is_ok() &&
                 ws.send(Message::Text(r#"{"type":"enable_heartbeat"}"#.into())).await.is_ok() {
@@ -231,8 +232,9 @@ pub async fn run(dir:&Path,symbol:&str,mut on_quote:impl FnMut(Input)->Result<()
                     }
                 }
             }
-        } else if let Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response)))=result {
-            if response.status().as_u16()==429 {backoff=300;}
+        }
+        Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) if response.status().as_u16()==429 => {backoff=300;}
+        _=>{}
         }
         market.reset();publish(dir,&market)?;
         eprintln!("PUBLIC_FEED disconnected; no synthetic quotes");

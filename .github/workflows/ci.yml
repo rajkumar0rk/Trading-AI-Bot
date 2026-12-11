@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
-      - run: test -z "$(find src deploy -name '*.py' -print)"
+      - run: test -z "$(find . -name '*.py' -print)"
       - run: for script in deploy/*.sh; do bash -n "$script" || exit 1; done
       - run: node --check dashboard/dashboard.js
       - name: Demo adapter disabled by default
